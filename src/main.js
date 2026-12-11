@@ -40,7 +40,7 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => input?.onMove(ptr(e)));
 canvas.addEventListener('pointerup', (e) => input?.onUp(ptr(e)));
 canvas.addEventListener('pointercancel', (e) => input?.onCancel(ptr(e)));
-document.addEventListener('visibilitychange', () => { if (document.hidden && game) fx.paused = true; });
+document.addEventListener('visibilitychange', () => { if (document.hidden && game && !fx.paused) { fx.paused = true; hooks.onHidden?.(); } });
 export const pause = (on) => { fx.paused = on; };
 
 let last = performance.now();
@@ -63,9 +63,8 @@ function frame(t) {
   const step = Math.min(0.05, 1 / 60);
   for (const f of fx.floats) { f.t -= step; f.y -= step * 0.8; }
   fx.floats = fx.floats.filter((f) => f.t > 0);
-  if (game) draw(ctx, game, view, fx);
+  if (game && !document.hidden) draw(ctx, game, view, fx);
   requestAnimationFrame(frame);
 }
 resize();
-if (!document.querySelector('#menu')) startGame({ mode: 'ai', level: 'tb', control: 'A' });
 requestAnimationFrame(frame);

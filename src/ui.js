@@ -1,0 +1,86 @@
+import { startGame, getGame, getInput, fxState, hooks, pause } from './main.js';
+import { SHOTS } from './shots.js';
+import { storage, DEFAULT_SETTINGS } from './storage.js';
+import * as audio from './audio.js';
+
+const $ = (id) => document.getElementById(id);
+const screens = ['menu', 'levels', 'settings', 'pauseMenu', 'endScreen'];
+let settings = { ...DEFAULT_SETTINGS, ...storage.get('pb.settings', {}) };
+let best = Number(storage.get('pb.best', 0)) || 0;
+let lastOpts = null;
+fxState.best = best;
+audio.setMuted(!settings.sound);
+
+const HINT = { A: 'Kéo ngón tay để chạy, tới gần bóng là tự đánh.', B: 'Nhân vật tự chạy. Vuốt lên khi bóng tới gần: hướng vuốt là hướng bóng, vuốt dài là đánh mạnh.' };
+
+function show(id) {
+  for (const s of screens) $(s).hidden = s !== id;
+  const inGame = id === null || id === 'pauseMenu' || id === 'endScreen';
+  $('hud').hidden = !inGame;
+  $('shotsP').hidden = !inGame;
+  $('shotsA').hidden = !inGame || getGame()?.mode !== 'local2';
+  if (id === 'menu') { $('bestTxt').textContent = best ? `Kỷ lục chuỗi: ${best}` : 'Chạm để bắt đầu một trận thư giãn'; pause(true); }
+  if (id === 'settings') renderSettings();
+}
+
+function shotBar(el, side) {
+  el.innerHTML = Object.entries(SHOTS).map(([k, s]) => `<button data-shot="${k}">${s.name}<small>−${s.cost}</small></button>`).join('');
+  el.querySelectorAll('button').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); audio.unlock(); getInput()?.setShot(side, b.dataset.shot); }));
+}
+shotBar($('shotsP'), 'P');
+shotBar($('shotsA'), 'A');
+
+function renderSettings() {
+  document.querySelectorAll('[data-control]').forEach((b) => b.classList.toggle('on', b.dataset.control === settings.control));
+  document.querySelectorAll('[data-sound]').forEach((b) => b.classList.toggle('on', (b.dataset.sound === '1') === settings.sound));
+  $('ctlHint').textContent = HINT[settings.control];
+}
+const save = () => storage.set('pb.settings', settings);
+
+function begin(opts) {
+  lastOpts = opts;
+  const g = startGame(opts);
+  $('nP').textContent = g.mode === 'local2' ? 'Dưới' : 'Bạn';
+  $('nA').textContent = g.mode === 'local2' ? 'Trên' : 'Máy';
+  show(null);
+  pause(false);
+}
+
+document.addEventListener('pointerdown', () => audio.unlock(), { capture: true });
+document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => {
+  const go = b.dataset.go;
+  if (go === 'local2') begin({ mode: 'local2', level: settings.level, control: 'A' });
+  else show(go);
+}));
+document.querySelectorAll('[data-level]').forEach((b) => b.addEventListener('click', () => {
+  settings.level = b.dataset.level; save();
+  begin({ mode: 'ai', level: settings.level, control: settings.control });
+}));
+document.querySelectorAll('[data-control]').forEach((b) => b.addEventListener('click', () => { settings.control = b.dataset.control; save(); renderSettings(); }));
+document.querySelectorAll('[data-sound]').forEach((b) => b.addEventListener('click', () => { settings.sound = b.dataset.sound === '1'; audio.setMuted(!settings.sound); save(); renderSettings(); }));
+$('pauseBtn').addEventListener('click', () => { pause(true); show('pauseMenu'); });
+$('resumeBtn').addEventListener('click', () => { show(null); pause(false); });
+$('againBtn').addEventListener('click', () => begin(lastOpts));
+
+hooks.onEvents = (events, g) => {
+  for (const ev of events) {
+    if (ev.type === 'hit') audio.play('hit');
+    else if (ev.type === 'bounce') audio.play('bounce');
+    else if (ev.type === 'point') {
+      audio.play('point');
+      if (g.best > best) { best = g.best; fxState.best = best; storage.set('pb.best', best); }
+    } else if (ev.type === 'end') {
+      audio.play('win');
+      $('endTitle').textContent = g.msg;
+      $('endScore').textContent = `${g.match.score.P} – ${g.match.score.A}`;
+      setTimeout(() => show('endScreen'), 600);
+    }
+  }
+  $('sP').textContent = g.match.score.P; $('sA').textContent = g.match.score.A;
+  for (const side of ['P', 'A']) {
+    const cur = g.players[side].shot;
+    $(side === 'P' ? 'shotsP' : 'shotsA').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.shot === cur));
+  }
+};
+
+show('menu');

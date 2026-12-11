@@ -9,7 +9,49 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="shots flip" id="shotsA" hidden></div>
+<header id="hud" hidden>
+  <div class="score"><span class="p" id="sP">0</span><small id="nP">Bạn</small></div>
+  <button id="pauseBtn" aria-label="Tạm dừng">II</button>
+  <div class="score"><small id="nA">Máy</small><span class="a" id="sA">0</span></div>
+</header>
 <div id="wrap"><canvas id="c"></canvas></div>
-<script type="module" src="src/main.js"></script>
+<div class="shots" id="shotsP" hidden></div>
+
+<section class="screen" id="menu">
+  <h1>Pickleball<br>thư giãn</h1>
+  <p class="best" id="bestTxt"></p>
+  <button class="big" data-go="levels">Chơi với máy</button>
+  <button class="big" data-go="local2">2 người chung máy</button>
+  <button data-go="settings">Cài đặt</button>
+</section>
+<section class="screen" id="levels" hidden>
+  <h2>Chọn đối thủ</h2>
+  <button class="big" data-level="tb">Trung bình</button>
+  <button class="big" data-level="hay">Hay</button>
+  <button class="big" data-level="ht">Huyền thoại</button>
+  <button data-go="menu">Quay lại</button>
+</section>
+<section class="screen" id="settings" hidden>
+  <h2>Cài đặt</h2>
+  <p class="label">Điều khiển</p>
+  <div class="seg"><button data-control="A">A · Kéo để chạy</button><button data-control="B">B · Vuốt để đánh</button></div>
+  <p class="hint" id="ctlHint"></p>
+  <p class="label">Âm thanh</p>
+  <div class="seg"><button data-sound="1">Bật</button><button data-sound="0">Tắt</button></div>
+  <button data-go="menu">Quay lại</button>
+</section>
+<section class="screen dim" id="pauseMenu" hidden>
+  <h2>Tạm dừng</h2>
+  <button class="big" id="resumeBtn">Tiếp tục</button>
+  <button data-go="menu">Về menu</button>
+</section>
+<section class="screen dim" id="endScreen" hidden>
+  <h2 id="endTitle"></h2>
+  <p class="final" id="endScore"></p>
+  <button class="big" id="againBtn">Chơi lại</button>
+  <button data-go="menu">Về menu</button>
+</section>
+<script type="module" src="src/ui.js"></script>
 </body>
 </html>
