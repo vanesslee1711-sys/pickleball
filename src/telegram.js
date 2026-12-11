@@ -1,5 +1,5 @@
 // Telegram Mini App integration. Does nothing outside Telegram.
-export function initTelegram(win = window) {
+export function initTelegram(win = window, { onDeactivate } = {}) {
   const tg = win.Telegram?.WebApp;
   if (!tg || !tg.initData) return { inTelegram: false };
   try {
@@ -17,6 +17,8 @@ export function initTelegram(win = window) {
     applyInsets();
     tg.onEvent?.('safeAreaChanged', applyInsets);
     tg.onEvent?.('contentSafeAreaChanged', applyInsets);
+    // minimised to Telegram's bar: the webview may stay "visible", so pause here too
+    if (onDeactivate) tg.onEvent?.('deactivated', onDeactivate);
   } catch { /* an older Telegram client: the game still runs */ }
   return { inTelegram: true };
 }

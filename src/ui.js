@@ -4,7 +4,7 @@ import { storage, DEFAULT_SETTINGS } from './storage.js';
 import * as audio from './audio.js';
 import { initTelegram } from './telegram.js';
 
-initTelegram();
+initTelegram(window, { onDeactivate: () => { if (getGame()) pause(true); } });
 
 const $ = (id) => document.getElementById(id);
 const screens = ['menu', 'levels', 'settings', 'pauseMenu', 'endScreen'];
