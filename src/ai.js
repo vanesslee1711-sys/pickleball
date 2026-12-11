@@ -1,0 +1,42 @@
+import { COURT, clamp } from './court.js';
+import { rand } from './rng.js';
+import { predictLanding } from './physics.js';
+
+export const LEVELS = {
+  tb: { name: 'Trung bình', speed: 3.4, miss: 0.11, v: [8, 10.5], err: 0.4, dink: 0, attack: 0 },
+  hay: { name: 'Hay', speed: 4.3, miss: 0.05, v: [9.5, 12], err: 0.25, dink: 0.12, attack: 0.15 },
+  ht: { name: 'Huyền thoại', speed: 5.4, miss: 0.015, v: [11, 13.5], err: 0.1, dink: 0.25, attack: 0.35 },
+};
+
+const HOME = { P: { x: 3.05, y: 12.9 }, A: { x: 3.05, y: 0.5 } };
+
+/** Where a computer-driven player on `side` should run to. */
+export function moveTarget(side, ball, game) {
+  const isP = side === 'P';
+  const coming = isP ? ball.vy > 0 : ball.vy < 0;
+  if (game.phase !== 'rally' || !coming) return { ...HOME[side] };
+  let tx, ty;
+  if (game.bounces === 0) {
+    const p = predictLanding(ball);
+    tx = p.x + ball.vx * 0.25;
+    ty = p.y + ball.vy * 0.3 + (isP ? 0.5 : -0.5);
+  } else {
+    tx = ball.x + ball.vx * 0.2;
+    ty = ball.y + (isP ? 0.1 : -0.1);
+  }
+  ty = isP ? clamp(ty, COURT.NET + 0.6, 15) : clamp(ty, -1.5, COURT.NET - 0.6);
+  return { x: clamp(tx + (isP ? 0.35 : -0.35), -1, 7.1), y: ty };
+}
+
+/** The computer's reply from side A, or null when it whiffs this ball. */
+export function aiShot(level, ball, opponent, incomingHard, rng) {
+  const L = LEVELS[level];
+  if (rng() < L.miss + (incomingHard ? 0.22 : 0)) return null;
+  const left = opponent.x > 3.05, tight = level === 'ht';
+  const tx = (left ? rand(rng, tight ? 0.3 : 0.4, tight ? 1.4 : 2.2) : rand(rng, tight ? 4.7 : 3.9, tight ? 5.8 : 5.7)) + rand(rng, -L.err, L.err);
+  if (rng() < L.attack) { // sharp angle away from the opponent
+    return { tx: left ? rand(rng, 0.15, 0.6) : rand(rng, 5.5, 5.95), ty: rand(rng, 9.5, 11.5), speed: L.v[1] + 1.5 };
+  }
+  if (opponent.y > 11 && rng() < L.dink) return { tx, ty: rand(rng, 7.1, 8.2), speed: rand(rng, 6, 7) };
+  return { tx, ty: rand(rng, level === 'tb' ? 8.6 : 10, 12.9), speed: rand(rng, L.v[0], L.v[1]) };
+}
