@@ -2,6 +2,9 @@ import { startGame, getGame, getInput, fxState, hooks, pause } from './main.js';
 import { SHOTS } from './shots.js';
 import { storage, DEFAULT_SETTINGS } from './storage.js';
 import * as audio from './audio.js';
+import { initTelegram } from './telegram.js';
+
+initTelegram();
 
 const $ = (id) => document.getElementById(id);
 const screens = ['menu', 'levels', 'settings', 'pauseMenu', 'endScreen'];
