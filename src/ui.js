@@ -3,6 +3,7 @@ import { SHOTS } from './shots.js';
 import { storage, DEFAULT_SETTINGS } from './storage.js';
 import * as audio from './audio.js';
 import { initTelegram } from './telegram.js';
+import { createFullscreen } from './fullscreen.js';
 
 initTelegram(window, { onDeactivate: () => { if (getGame()) pause(true); } });
 
@@ -13,6 +14,11 @@ let best = Number(storage.get('pb.best', 0)) || 0;
 let lastOpts = null;
 fxState.best = best;
 audio.setMuted(!settings.sound);
+
+const fs = createFullscreen({ tg: window.Telegram?.WebApp?.initData ? window.Telegram.WebApp : null, doc: document,
+  onChange: (on) => { $('fsBtn').textContent = on ? '🗗' : '⛶'; $('fsBtn').setAttribute('aria-label', on ? 'Thoát toàn màn hình' : 'Toàn màn hình'); } });
+$('fsBtn').hidden = !fs.supported;
+document.querySelectorAll('[data-fs-only]').forEach((e) => { e.hidden = !fs.supported; });
 
 const HINT = { A: 'Kéo ngón tay để chạy, tới gần bóng là tự đánh.', B: 'Nhân vật tự chạy. Vuốt lên khi bóng tới gần: hướng vuốt là hướng bóng, vuốt dài là đánh mạnh.' };
 
@@ -37,6 +43,7 @@ function renderSettings() {
   document.querySelectorAll('[data-control]').forEach((b) => b.classList.toggle('on', b.dataset.control === settings.control));
   document.querySelectorAll('[data-sound]').forEach((b) => b.classList.toggle('on', (b.dataset.sound === '1') === settings.sound));
   $('ctlHint').textContent = HINT[settings.control];
+  document.querySelectorAll('[data-fs]').forEach((b) => b.classList.toggle('on', (b.dataset.fs === '1') === !!settings.fullscreen));
 }
 const save = () => storage.set('pb.settings', settings);
 
@@ -47,6 +54,7 @@ function begin(opts) {
   $('nA').textContent = g.mode === 'local2' ? 'Trên' : 'Máy';
   show(null);
   pause(false);
+  if (settings.fullscreen) fs.set(true);
 }
 
 document.addEventListener('pointerdown', () => audio.unlock(), { capture: true });
@@ -61,6 +69,8 @@ document.querySelectorAll('[data-level]').forEach((b) => b.addEventListener('cli
 }));
 document.querySelectorAll('[data-control]').forEach((b) => b.addEventListener('click', () => { settings.control = b.dataset.control; save(); renderSettings(); }));
 document.querySelectorAll('[data-sound]').forEach((b) => b.addEventListener('click', () => { settings.sound = b.dataset.sound === '1'; audio.setMuted(!settings.sound); save(); renderSettings(); }));
+document.querySelectorAll('[data-fs]').forEach((b) => b.addEventListener('click', () => { settings.fullscreen = b.dataset.fs === '1'; save(); renderSettings(); }));
+$('fsBtn').addEventListener('click', () => fs.toggle());
 $('pauseBtn').addEventListener('click', () => { pause(true); show('pauseMenu'); });
 $('resumeBtn').addEventListener('click', () => { show(null); pause(false); });
 $('againBtn').addEventListener('click', () => begin(lastOpts));

@@ -13,7 +13,7 @@
 <div class="shots flip" id="shotsA" hidden></div>
 <header id="hud" hidden>
   <div class="score"><span class="p" id="sP">0</span><small id="nP">Bạn</small></div>
-  <button id="pauseBtn" aria-label="Tạm dừng">II</button>
+  <div class="mid"><button id="pauseBtn" aria-label="Tạm dừng">II</button><button id="fsBtn" aria-label="Toàn màn hình" hidden>⛶</button></div>
   <div class="score"><small id="nA">Máy</small><span class="a" id="sA">0</span></div>
 </header>
 <div id="wrap"><canvas id="c"></canvas></div>
@@ -38,6 +38,8 @@
   <p class="label">Điều khiển</p>
   <div class="seg"><button data-control="A">A · Kéo để chạy</button><button data-control="B">B · Vuốt để đánh</button></div>
   <p class="hint" id="ctlHint"></p>
+  <p class="label" data-fs-only>Toàn màn hình khi chơi</p>
+  <div class="seg" data-fs-only><button data-fs="1">Bật</button><button data-fs="0">Tắt</button></div>
   <p class="label">Âm thanh</p>
   <div class="seg"><button data-sound="1">Bật</button><button data-sound="0">Tắt</button></div>
   <button data-go="menu">Quay lại</button>
