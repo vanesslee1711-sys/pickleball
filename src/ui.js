@@ -1,5 +1,6 @@
 import { startGame, getGame, getInput, fxState, hooks, pause } from './main.js';
 import { SHOTS } from './shots.js';
+import { LADDER_STAGES } from './ai.js';
 import { storage, DEFAULT_SETTINGS } from './storage.js';
 import * as audio from './audio.js';
 import { initTelegram } from './telegram.js';
@@ -11,6 +12,8 @@ const $ = (id) => document.getElementById(id);
 const screens = ['menu', 'levels', 'settings', 'pauseMenu', 'endScreen'];
 let settings = { ...DEFAULT_SETTINGS, ...storage.get('pb.settings', {}) };
 let best = Number(storage.get('pb.best', 0)) || 0;
+const clampStage = (n) => Math.max(1, Math.min(LADDER_STAGES, Math.round(Number(n)) || 1));
+let ladderStage = clampStage(storage.get('pb.ladder', 1));
 let lastOpts = null;
 fxState.best = best;
 audio.setMuted(!settings.sound);
@@ -28,7 +31,7 @@ function show(id) {
   $('hud').hidden = !inGame;
   $('shotsP').hidden = !inGame;
   $('shotsA').hidden = !inGame || getGame()?.mode !== 'local2';
-  if (id === 'menu') { $('bestTxt').textContent = best ? `Kỷ lục chuỗi: ${best}` : 'Chạm để bắt đầu một trận thư giãn'; pause(true); }
+  if (id === 'menu') { $('ladderBtn').textContent = `Khó dần · Bậc ${ladderStage}/${LADDER_STAGES}`; $('bestTxt').textContent = best ? `Kỷ lục chuỗi: ${best}` : 'Chạm để bắt đầu một trận thư giãn'; pause(true); }
   if (id === 'settings') renderSettings();
 }
 
@@ -61,6 +64,7 @@ document.addEventListener('pointerdown', () => audio.unlock(), { capture: true }
 document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => {
   const go = b.dataset.go;
   if (go === 'local2') begin({ mode: 'local2', level: settings.level, control: 'A' });
+  else if (go === 'ladder') begin({ mode: 'ladder', stage: ladderStage, control: settings.control });
   else show(go);
 }));
 document.querySelectorAll('[data-level]').forEach((b) => b.addEventListener('click', () => {
@@ -73,7 +77,7 @@ document.querySelectorAll('[data-fs]').forEach((b) => b.addEventListener('click'
 $('fsBtn').addEventListener('click', () => fs.toggle());
 $('pauseBtn').addEventListener('click', () => { pause(true); show('pauseMenu'); });
 $('resumeBtn').addEventListener('click', () => { show(null); pause(false); });
-$('againBtn').addEventListener('click', () => begin(lastOpts));
+$('againBtn').addEventListener('click', () => begin(lastOpts.mode === 'ladder' ? { ...lastOpts, stage: ladderStage } : lastOpts));
 
 hooks.onEvents = (events, g) => {
   for (const ev of events) {
@@ -85,6 +89,11 @@ hooks.onEvents = (events, g) => {
     } else if (ev.type === 'end') {
       audio.play('win');
       $('endTitle').textContent = g.msg;
+      if (g.mode === 'ladder') {
+        if (ev.side === 'P' && g.stage < LADDER_STAGES) ladderStage = g.stage + 1;
+        storage.set('pb.ladder', ladderStage);
+        $('againBtn').textContent = ev.side === 'P' && g.stage < LADDER_STAGES ? `Lên bậc ${ladderStage}` : `Chơi lại bậc ${g.stage}`;
+      } else $('againBtn').textContent = 'Chơi lại';
       $('endScore').textContent = `${g.match.score.P} – ${g.match.score.A}`;
       setTimeout(() => show('endScreen'), 600);
     }

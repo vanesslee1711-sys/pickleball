@@ -1,16 +1,16 @@
 import { COURT, sideOf, other } from './court.js';
 import { rand } from './rng.js';
 
-export function createMatch() {
-  return { score: { P: 0, A: 0 }, server: 'P', winner: null };
+export function createMatch(target = 11) {
+  return { score: { P: 0, A: 0 }, server: 'P', winner: null, target };
 }
 
-/** Rally scoring to 11, win by 2; point winner serves next. */
+/** Rally scoring to match.target (11), win by 2; point winner serves next. */
 export function awardPoint(match, side) {
   match.score[side]++;
   match.server = side;
   const a = match.score[side], b = match.score[other(side)];
-  if (a >= 11 && a - b >= 2) match.winner = side;
+  if (a >= (match.target ?? 11) && a - b >= 2) match.winner = side;
 }
 
 /** Judge a ground contact. `bounces` = count before this bounce. */

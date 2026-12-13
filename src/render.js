@@ -1,5 +1,4 @@
 import { COURT } from './court.js';
-import { LEVELS } from './ai.js';
 
 const WORLD = { x0: -1.5, y0: -1.8, w: 9.1, h: 17.0 };
 const COL = { grass: '#3d9a5e', grass2: '#2f8550', apron: '#4f7fb0', court: '#2f6fb5', kitchen: '#3b82c4', ball: '#f5e03b', ballEdge: '#b8a21a', P: '#ff6b4a', A: '#6c5ce7' };
@@ -106,7 +105,7 @@ export function draw(ctx, game, v, fx) {
     ctx.restore();
   }
   ctx.font = `600 13px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = 'rgba(255,255,255,.9)';
-  const who = local2 ? '2 người' : `Máy: ${LEVELS[game.level].name}`;
+  const who = local2 ? '2 người' : `Máy: ${game.levelName}`;
   ctx.fillText(`${who} · Chuỗi ${game.rallyHits} · Kỷ lục ${fx.best}`, 10, local2 ? v.H - 44 : 28, v.W - 20);
 
   for (const f of fx.floats) {

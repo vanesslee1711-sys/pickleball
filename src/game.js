@@ -3,15 +3,18 @@ import { makeRng, rand } from './rng.js';
 import { stepBall, aimShot } from './physics.js';
 import { createMatch, awardPoint, judgeBounce, netFault, serveSetup, serveTarget, canHit } from './rules.js';
 import { SHOTS, planShot, spend, regen, moveFactor } from './shots.js';
-import { LEVELS, moveTarget, aiShot } from './ai.js';
+import { LEVELS, ladderLevel, LADDER_STAGES, moveTarget, aiShot } from './ai.js';
 
 const REACH_AUTO = 1.05, REACH_SWIPE = 1.5, REACH_AI = 1.0;
 const POINT_PAUSE = 1.5, AI_SERVE_DELAY = 1.1;
 
-export function createGame({ mode = 'ai', level = 'tb', control = 'A', seed = Date.now() } = {}) {
+export function createGame({ mode = 'ai', level = 'tb', stage = 1, control = 'A', seed = Date.now() } = {}) {
+  const ladder = mode === 'ladder';
+  const ai = ladder ? ladderLevel(stage) : LEVELS[level];
   const game = {
+    ai, levelName: ai.name, stage: ladder ? Math.max(1, Math.min(LADDER_STAGES, stage)) : null, target: ladder ? 7 : 11,
     mode, level, control: mode === 'local2' ? 'A' : control, rng: makeRng(seed),
-    phase: 'serve', match: createMatch(),
+    phase: 'serve', match: createMatch(ladder ? 7 : 11),
     ball: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 },
     players: { P: newPlayer(), A: newPlayer() },
     lastHitter: null, bounces: 0, rallyHits: 0, best: 0, timer: 0, msg: '',
@@ -20,6 +23,10 @@ export function createGame({ mode = 'ai', level = 'tb', control = 'A', seed = Da
   setupServe(game);
   game.step = (dt, inputs) => step(game, dt, inputs);
   return game;
+}
+function ladderEndMsg(stage, winner) {
+  if (winner !== 'P') return `Máy thắng! Thử lại bậc ${stage}`;
+  return stage >= LADDER_STAGES ? `Bạn đã chinh phục cả ${LADDER_STAGES} bậc!` : `Bạn thắng! Lên bậc ${stage + 1}`;
 }
 const newPlayer = () => ({ x: 3.05, y: 12, stamina: 100, shot: 'bt', swing: 0 });
 const isHuman = (game, side) => side === 'P' || game.mode === 'local2';
@@ -44,7 +51,7 @@ function setupServe(game) {
 }
 
 function newMatch(game) {
-  game.match = createMatch();
+  game.match = createMatch(game.target);
   game.players.P.stamina = game.players.A.stamina = 100;
   game.players.P.shot = game.players.A.shot = 'bt';
   setupServe(game);
@@ -112,9 +119,9 @@ const hitArgs = (game, side, reach) => ({ side, pos: game.players[side], ball: g
 function stepSide(game, side, inp, dt) {
   const p = game.players[side];
   if (!isHuman(game, side)) {
-    moveToward(p, moveTarget(side, game.ball, game), LEVELS[game.level].speed, dt);
+    moveToward(p, moveTarget(side, game.ball, game), game.ai.speed, dt);
     if (game.phase === 'rally' && canHit(hitArgs(game, side, REACH_AI))) {
-      if (game.aiReply === undefined) game.aiReply = aiShot(game.level, game.ball, game.players[other(side)], game.hard, game.rng);
+      if (game.aiReply === undefined) game.aiReply = aiShot(game.ai, game.ball, game.players[other(side)], game.hard, game.rng);
       const s = game.aiReply;
       if (s) launch(game, side, s.tx, s.ty, s.speed, 0.45, false);
     }
@@ -173,7 +180,9 @@ export function step(game, dt, inputs) {
       if (game.match.winner) {
         game.phase = 'end';
         const w = game.match.winner;
-        game.msg = game.mode === 'local2' ? `${w === 'P' ? 'Người dưới' : 'Người trên'} thắng!` : (w === 'P' ? 'Bạn thắng!' : 'Máy thắng!');
+        game.msg = game.mode === 'local2' ? `${w === 'P' ? 'Người dưới' : 'Người trên'} thắng!`
+          : game.mode === 'ladder' ? ladderEndMsg(game.stage, w)
+          : (w === 'P' ? 'Bạn thắng!' : 'Máy thắng!');
         game.events.push({ type: 'end', side: w });
       } else setupServe(game);
     }
