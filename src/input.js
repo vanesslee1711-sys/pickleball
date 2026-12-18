@@ -1,6 +1,6 @@
 // Pointer events → per-side input. Pure: takes plain {pointerId, clientX, clientY, yFraction}.
 const TAP_PX = 15;
-const empty = () => ({ move: null, swipe: null, tap: false, shot: null });
+const empty = () => ({ move: null, swipe: null, tap: false, shot: null, click: null });
 
 export function createInput({ mode, control, metresPerPx, canvasH }) {
   let cfg = { mode, control, metresPerPx, canvasH };
@@ -15,7 +15,11 @@ export function createInput({ mode, control, metresPerPx, canvasH }) {
 
   return {
     configure(next) { cfg = { ...cfg, ...next }; },
-    onDown(e) { pointers.set(e.pointerId, { side: sideFor(e), sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, travel: 0 }); },
+    onDown(e) {
+      // control C: the press itself is the swing (left/right half of the screen picks the side)
+      if (cfg.control === 'C') acc[sideFor(e)].click = { left: (e.xFraction ?? 0.5) < 0.5 };
+      pointers.set(e.pointerId, { side: sideFor(e), sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, travel: 0 });
+    },
     onMove(e) {
       const p = pointers.get(e.pointerId);
       if (!p) return;

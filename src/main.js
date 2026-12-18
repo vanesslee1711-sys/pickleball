@@ -30,7 +30,7 @@ export const getGame = () => game;
 export const fxState = fx;
 export const hooks = { onEvents: null };
 
-const ptr = (e) => { const r = canvas.getBoundingClientRect(); return { pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY, yFraction: (e.clientY - r.top) / r.height }; };
+const ptr = (e) => { const r = canvas.getBoundingClientRect(); return { pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY, yFraction: (e.clientY - r.top) / r.height, xFraction: (e.clientX - r.left) / r.width }; };
 canvas.addEventListener('pointerdown', (e) => {
   if (!input) return;
   canvas.setPointerCapture(e.pointerId);

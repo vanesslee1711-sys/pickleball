@@ -38,6 +38,12 @@ export function moveTarget(side, ball, game) {
     ty = ball.y + (isP ? 0.1 : -0.1);
   }
   ty = isP ? clamp(ty, COURT.NET + 0.6, 15) : clamp(ty, -1.5, COURT.NET - 0.6);
+  // Before the bounce, wait behind the kitchen line (no volleys allowed inside it),
+  // unless the ball is going to land in the kitchen anyway.
+  if (game.bounces === 0) {
+    const land = predictLanding(ball), edge = COURT.KITCHEN + 0.15;
+    if (Math.abs(land.y - COURT.NET) > COURT.KITCHEN) ty = isP ? Math.max(ty, COURT.NET + edge) : Math.min(ty, COURT.NET - edge);
+  }
   return { x: clamp(tx + (isP ? 0.35 : -0.35), -1, 7.1), y: ty };
 }
 

@@ -37,8 +37,11 @@
 <section class="screen" id="settings" hidden>
   <h2>Cài đặt</h2>
   <p class="label">Điều khiển</p>
-  <div class="seg"><button data-control="A">A · Kéo để chạy</button><button data-control="B">B · Vuốt để đánh</button></div>
+  <div class="seg seg3"><button data-control="A">A · Kéo</button><button data-control="B">B · Vuốt</button><button data-control="C">C · Nhấp</button></div>
   <p class="hint" id="ctlHint"></p>
+  <p class="label">Lực đánh</p>
+  <div class="seg seg5"><button data-power="1">Rất nhẹ</button><button data-power="2">Nhẹ</button><button data-power="3">Vừa</button><button data-power="4">Mạnh</button><button data-power="5">Rất mạnh</button></div>
+  <p class="hint" data-power-hint></p>
   <p class="label" data-fs-only>Toàn màn hình khi chơi</p>
   <div class="seg" data-fs-only><button data-fs="1">Bật</button><button data-fs="0">Tắt</button></div>
   <p class="label">Âm thanh</p>
@@ -48,6 +51,9 @@
 <section class="screen dim" id="pauseMenu" hidden>
   <h2>Tạm dừng</h2>
   <button class="big" id="resumeBtn">Tiếp tục</button>
+  <p class="label">Lực đánh</p>
+  <div class="seg seg5"><button data-power="1">Rất nhẹ</button><button data-power="2">Nhẹ</button><button data-power="3">Vừa</button><button data-power="4">Mạnh</button><button data-power="5">Rất mạnh</button></div>
+  <p class="hint" data-power-hint></p>
   <button data-go="menu">Về menu</button>
 </section>
 <section class="screen dim" id="endScreen" hidden>

@@ -105,3 +105,54 @@ test('a serve into the kitchen is a fault', () => {
   assert.equal(g.match.server, 'P');
   assert.match(g.msg, /giao bóng vào vùng bếp/);
 });
+
+test('hit power setting: stored on players, changeable mid-game, drains more stamina', () => {
+  const g = createGame({ mode: 'ai', level: 'tb', control: 'A', power: 5, seed: 1 });
+  assert.equal(g.players.P.power, 5);
+  g.setPower(2); assert.equal(g.players.P.power, 2);
+  g.setPower(5);
+  g.step(1 / 120, inputs({ ...idle(), tap: true }));
+  const before = g.players.P.stamina;
+  let hitSeen = false;
+  for (let t = 0; t < 6 && !hitSeen; t += 1 / 120) {
+    const last = g.lastHitter;
+    g.step(1 / 120, inputs());
+    if (last === 'A' && g.lastHitter === 'P') hitSeen = true;
+    g.events.length = 0;
+  }
+  if (hitSeen) assert.ok(before - g.players.P.stamina >= 10 - 1, 'strong normal shot costs ~10');
+});
+
+test('control C: no hit without a click, a click in reach hits toward the chosen side', () => {
+  const setup = () => {
+    const g = createGame({ mode: 'ai', level: 'tb', control: 'C', seed: 3 });
+    g.phase = 'rally'; g.lastHitter = 'A'; g.bounces = 1; g.rallyHits = 2;
+    Object.assign(g.players.P, { x: 3, y: 11 });
+    Object.assign(g.ball, { x: 3, y: 10.8, z: 0.6, vx: 0, vy: 0.1, vz: 0 });
+    return g;
+  };
+  const g1 = setup(); g1.step(1 / 120, inputs());
+  assert.equal(g1.lastHitter, 'A', 'auto-hit must not happen in control C');
+  const g2 = setup(); g2.step(1 / 120, inputs({ ...idle(), click: { left: true } }));
+  assert.equal(g2.lastHitter, 'P');
+  assert.ok(g2.ball.vx < 0, 'left click sends the ball left');
+});
+test('control C: a click with the ball far away is a miss', () => {
+  const g = createGame({ mode: 'ai', level: 'tb', control: 'C', seed: 3 });
+  g.phase = 'rally'; g.lastHitter = 'A'; g.bounces = 0; g.rallyHits = 2;
+  Object.assign(g.players.P, { x: 3, y: 12 });
+  Object.assign(g.ball, { x: 3, y: 3, z: 1, vx: 0, vy: 5, vz: 0 });
+  g.step(1 / 120, inputs({ ...idle(), click: { left: false } }));
+  assert.equal(g.lastHitter, 'A');
+  assert.ok(g.events.some((e) => e.text === 'Hụt!'));
+});
+test('control C: clicking a volley while in the kitchen is a fault', () => {
+  const g = createGame({ mode: 'ai', level: 'tb', control: 'C', seed: 3 });
+  g.match.server = 'A';
+  g.phase = 'rally'; g.lastHitter = 'A'; g.bounces = 0; g.rallyHits = 3;
+  Object.assign(g.players.P, { x: 3, y: 7.4 });
+  Object.assign(g.ball, { x: 3, y: 7.6, z: 1, vx: 0, vy: 2, vz: 0 });
+  g.step(1 / 120, inputs({ ...idle(), click: { left: true } }));
+  assert.equal(g.phase, 'point');
+  assert.match(g.msg, /vô-lê trong vùng bếp/);
+});

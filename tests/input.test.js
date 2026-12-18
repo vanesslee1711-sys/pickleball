@@ -55,3 +55,15 @@ test('cancel drops the pointer', () => {
   inp.onDown(ev(1, 200, 700)); inp.onCancel(ev(1, 200, 700)); inp.onMove(ev(1, 300, 700));
   assert.equal(inp.take().P.move, null);
 });
+test('control C: a press is a click, side of screen picks direction', () => {
+  const inp = createInput({ mode: 'ai', control: 'C', metresPerPx: 1 / 50, canvasH: 800 });
+  inp.onDown({ ...ev(1, 100, 700), xFraction: 0.25 });
+  assert.deepEqual(inp.take().P.click, { left: true });
+  inp.onDown({ ...ev(2, 300, 700), xFraction: 0.75 });
+  assert.deepEqual(inp.take().P.click, { left: false });
+});
+test('control A: a press is not a click', () => {
+  const inp = createInput({ mode: 'ai', control: 'A', metresPerPx: 1 / 50, canvasH: 800 });
+  inp.onDown({ ...ev(1, 100, 700), xFraction: 0.25 });
+  assert.equal(inp.take().P.click, null);
+});

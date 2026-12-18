@@ -2,13 +2,13 @@ import { COURT, clamp, other } from './court.js';
 import { makeRng, rand } from './rng.js';
 import { stepBall, aimShot } from './physics.js';
 import { createMatch, awardPoint, judgeBounce, netFault, serveSetup, serveTarget, serviceBox, canHit } from './rules.js';
-import { SHOTS, planShot, spend, regen, moveFactor } from './shots.js';
+import { SHOTS, planShot, spend, regen, moveFactor, clampPower, DEFAULT_POWER } from './shots.js';
 import { LEVELS, ladderLevel, LADDER_STAGES, moveTarget, aiShot } from './ai.js';
 
 const REACH_AUTO = 1.05, REACH_SWIPE = 1.5, REACH_AI = 1.0;
 const POINT_PAUSE = 1.5, AI_SERVE_DELAY = 1.1;
 
-export function createGame({ mode = 'ai', level = 'tb', stage = 1, control = 'A', seed = Date.now() } = {}) {
+export function createGame({ mode = 'ai', level = 'tb', stage = 1, control = 'A', power = DEFAULT_POWER, seed = Date.now() } = {}) {
   const ladder = mode === 'ladder';
   const ai = ladder ? ladderLevel(stage) : LEVELS[level];
   const game = {
@@ -20,8 +20,10 @@ export function createGame({ mode = 'ai', level = 'tb', stage = 1, control = 'A'
     lastHitter: null, bounces: 0, rallyHits: 0, best: 0, timer: 0, msg: '',
     hard: false, aiReply: undefined, events: [],
   };
+  game.players.P.power = game.players.A.power = clampPower(power);
   setupServe(game);
   game.step = (dt, inputs) => step(game, dt, inputs);
+  game.setPower = (n) => { game.players.P.power = game.players.A.power = clampPower(n); };
   return game;
 }
 function ladderEndMsg(stage, winner) {
@@ -78,8 +80,8 @@ function launch(game, side, tx, ty, speed, minT, hard) {
 /** A human hit: apply the selected shot kind and stamina. */
 function humanHit(game, side, aim) {
   const p = game.players[side], kind = p.shot;
-  const plan = planShot(kind, p, aim, p.stamina, game.rng, side);
-  p.stamina = spend(p.stamina, kind);
+  const plan = planShot(kind, p, aim, p.stamina, game.rng, side, p.power);
+  p.stamina = spend(p.stamina, kind, p.power);
   if (plan.tired) float(game, 'Mệt quá!', side);
   else if (kind !== 'bt') float(game, SHOTS[kind].name + '!', side);
   p.shot = 'bt';
@@ -117,6 +119,13 @@ function clampToHalf(p, side) {
 
 const hitArgs = (game, side, reach) => ({ side, pos: game.players[side], ball: game.ball, lastHitter: game.lastHitter, bounces: game.bounces, rallyHits: game.rallyHits, reach });
 
+/** A deliberate volley (swipe/click) while standing in the kitchen loses the rally. */
+function kitchenVolley(game, side, reach) {
+  if (!canHit({ ...hitArgs(game, side, reach), kitchenOk: true }) || canHit(hitArgs(game, side, reach))) return false;
+  endPoint(game, { winner: other(side), reason: 'vô-lê trong vùng bếp' });
+  return true;
+}
+
 function stepSide(game, side, inp, dt) {
   const p = game.players[side];
   if (!isHuman(game, side)) {
@@ -133,14 +142,24 @@ function stepSide(game, side, inp, dt) {
   if (game.control === 'A') {
     if (inp.move && game.phase !== 'serve') { p.x += inp.move.dx * 1.4 * k; p.y += inp.move.dy * 1.4 * k; clampToHalf(p, side); }
     if (game.phase === 'rally' && canHit(hitArgs(game, side, REACH_AUTO))) humanHit(game, side, autoAim(game, side));
+  } else if (game.control === 'C') {
+    if (game.phase !== 'serve') moveToward(p, moveTarget(side, game.ball, game), 4.3 * k, dt);
+    const c = inp.click;
+    if (game.phase === 'rally' && c) {
+      if (kitchenVolley(game, side, REACH_SWIPE)) return;
+      if (canHit(hitArgs(game, side, REACH_SWIPE))) {
+        // screen left/right; side A looks at the court upside down
+        const toLowX = side === 'P' ? c.left : !c.left, r = game.rng;
+        const tx = toLowX ? rand(r, 0.5, 2.2) : rand(r, 3.9, 5.6), d = rand(r, 0.8, 4.2);
+        humanHit(game, side, { tx, ty: side === 'P' ? d : COURT.L - d, speed: rand(r, 9, 12) });
+      } else float(game, 'Hụt!', side);
+    }
   } else {
     if (game.phase !== 'serve') moveToward(p, moveTarget(side, game.ball, game), 4.3 * k, dt);
     const sw = inp.swipe;
     if (game.phase === 'rally' && sw && sw.dy < -25) {
-      if (canHit({ ...hitArgs(game, side, REACH_SWIPE), kitchenOk: true }) && !canHit(hitArgs(game, side, REACH_SWIPE))) {
-        endPoint(game, { winner: other(side), reason: 'vô-lê trong vùng bếp' });
-        return;
-      } else if (canHit(hitArgs(game, side, REACH_SWIPE))) {
+      if (kitchenVolley(game, side, REACH_SWIPE)) return;
+      if (canHit(hitArgs(game, side, REACH_SWIPE))) {
         const depth = 1.3 + clamp(sw.power, 0.3, 1.35) * 4.9;
         const ty = side === 'P' ? COURT.NET - depth : COURT.NET + depth;
         const tx = game.ball.x + (sw.dx / -sw.dy) * Math.abs(game.ball.y - ty);
