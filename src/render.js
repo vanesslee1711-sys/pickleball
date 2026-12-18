@@ -1,4 +1,5 @@
 import { COURT } from './court.js';
+import { inKitchen } from './rules.js';
 import { drawPerson, LOOKS } from './people.js';
 
 const WORLD = { x0: -1.5, y0: -1.8, w: 9.1, h: 17.0 };
@@ -75,6 +76,11 @@ function pill(ctx, v, text, y) {
 export function draw(ctx, game, v, fx) {
   ctx.clearRect(0, 0, v.W, v.H);
   court(ctx, v);
+  // light up a kitchen while a player's feet are in it: no volleys from there
+  for (const side of ['P', 'A']) if (inKitchen(game.players[side])) {
+    const s = v.scale, [cx, cy] = toScreen(v, 0, side === 'P' ? COURT.NET : COURT.NET - COURT.KITCHEN);
+    ctx.fillStyle = 'rgba(255, 214, 64, 0.28)'; ctx.fillRect(cx, cy, COURT.W * s, COURT.KITCHEN * s);
+  }
   const far = game.ball.y < COURT.NET;
   player(ctx, v, game.players.A, 'A', false);
   if (far) ball(ctx, v, game.ball);
