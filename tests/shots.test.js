@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SHOTS, planShot, spend, regen, moveFactor } from '../src/shots.js';
+import { SHOTS, planShot, spend, regen, moveFactor, POWER, costFor, clampPower } from '../src/shots.js';
 import { makeRng } from '../src/rng.js';
 
 test('costs', () => {
@@ -39,4 +39,28 @@ test('side A lob mirrors depth', () => {
 test('normal shot keeps aim', () => {
   const s = planShot('bt', from, aim, 100, makeRng(1), 'P');
   assert.deepEqual([s.tx, s.ty, s.speed], [2, 3, 10]);
+});
+
+test('power: costs scale with hit power', () => {
+  assert.equal(costFor('manh', 3), 25);
+  assert.equal(costFor('manh', 5), 33);
+  assert.equal(costFor('manh', 1), 19);
+  assert.equal(spend(50, 'bt', 5), 40);
+  assert.equal(spend(50, 'bt'), 42);
+});
+test('power: clampPower keeps 1..5, default 3', () => {
+  assert.equal(clampPower(9), 5); assert.equal(clampPower(0), 1); assert.equal(clampPower('x'), 3); assert.equal(clampPower('4'), 4);
+  assert.deepEqual(Object.keys(POWER).map(Number), [1, 2, 3, 4, 5]);
+});
+test('power: stronger setting hits faster, very strong counts as hard', () => {
+  const soft = planShot('bt', from, aim, 100, makeRng(1), 'P', 1);
+  const mid = planShot('bt', from, aim, 100, makeRng(1), 'P', 3);
+  const strong = planShot('bt', from, aim, 100, makeRng(1), 'P', 5);
+  assert.ok(soft.speed < mid.speed && mid.speed < strong.speed);
+  assert.equal(mid.hard, false); assert.equal(strong.hard, true);
+  assert.equal(strong.cost, 10);
+});
+test('power: very strong when tired is weak and not hard', () => {
+  const s = planShot('manh', from, aim, 30, makeRng(1), 'P', 5);
+  assert.equal(s.tired, true); assert.equal(s.hard, false);
 });

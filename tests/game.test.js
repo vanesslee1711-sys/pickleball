@@ -70,3 +70,20 @@ test('swipe with no ball in reach floats "Hụt!"', () => {
   g.step(1 / 120, inputs({ ...idle(), swipe: { dx: 0, dy: -100, power: 0.8 } }));
   assert.ok(g.events.some((e) => e.type === 'float' && e.text === 'Hụt!'));
 });
+
+test('hit power setting: stored on players, changeable mid-game, drains more stamina', () => {
+  const g = createGame({ mode: 'ai', level: 'tb', control: 'A', power: 5, seed: 1 });
+  assert.equal(g.players.P.power, 5);
+  g.setPower(2); assert.equal(g.players.P.power, 2);
+  g.setPower(5);
+  g.step(1 / 120, inputs({ ...idle(), tap: true }));
+  const before = g.players.P.stamina;
+  let hitSeen = false;
+  for (let t = 0; t < 6 && !hitSeen; t += 1 / 120) {
+    const last = g.lastHitter;
+    g.step(1 / 120, inputs());
+    if (last === 'A' && g.lastHitter === 'P') hitSeen = true;
+    g.events.length = 0;
+  }
+  if (hitSeen) assert.ok(before - g.players.P.stamina >= 10 - 1, 'strong normal shot costs ~10');
+});

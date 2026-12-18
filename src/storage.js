@@ -11,4 +11,4 @@ export function createStorage(backend) {
 }
 let ls; try { ls = globalThis.localStorage; } catch { ls = undefined; }
 export const storage = createStorage(ls);
-export const DEFAULT_SETTINGS = { control: 'A', sound: true, level: 'tb', fullscreen: false };
+export const DEFAULT_SETTINGS = { control: 'A', sound: true, level: 'tb', fullscreen: false, power: 3 };

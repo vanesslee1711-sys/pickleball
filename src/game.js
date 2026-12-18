@@ -2,13 +2,13 @@ import { COURT, clamp, other } from './court.js';
 import { makeRng, rand } from './rng.js';
 import { stepBall, aimShot } from './physics.js';
 import { createMatch, awardPoint, judgeBounce, netFault, serveSetup, serveTarget, canHit } from './rules.js';
-import { SHOTS, planShot, spend, regen, moveFactor } from './shots.js';
+import { SHOTS, planShot, spend, regen, moveFactor, clampPower, DEFAULT_POWER } from './shots.js';
 import { LEVELS, ladderLevel, LADDER_STAGES, moveTarget, aiShot } from './ai.js';
 
 const REACH_AUTO = 1.05, REACH_SWIPE = 1.5, REACH_AI = 1.0;
 const POINT_PAUSE = 1.5, AI_SERVE_DELAY = 1.1;
 
-export function createGame({ mode = 'ai', level = 'tb', stage = 1, control = 'A', seed = Date.now() } = {}) {
+export function createGame({ mode = 'ai', level = 'tb', stage = 1, control = 'A', power = DEFAULT_POWER, seed = Date.now() } = {}) {
   const ladder = mode === 'ladder';
   const ai = ladder ? ladderLevel(stage) : LEVELS[level];
   const game = {
@@ -20,8 +20,10 @@ export function createGame({ mode = 'ai', level = 'tb', stage = 1, control = 'A'
     lastHitter: null, bounces: 0, rallyHits: 0, best: 0, timer: 0, msg: '',
     hard: false, aiReply: undefined, events: [],
   };
+  game.players.P.power = game.players.A.power = clampPower(power);
   setupServe(game);
   game.step = (dt, inputs) => step(game, dt, inputs);
+  game.setPower = (n) => { game.players.P.power = game.players.A.power = clampPower(n); };
   return game;
 }
 function ladderEndMsg(stage, winner) {
@@ -78,8 +80,8 @@ function launch(game, side, tx, ty, speed, minT, hard) {
 /** A human hit: apply the selected shot kind and stamina. */
 function humanHit(game, side, aim) {
   const p = game.players[side], kind = p.shot;
-  const plan = planShot(kind, p, aim, p.stamina, game.rng, side);
-  p.stamina = spend(p.stamina, kind);
+  const plan = planShot(kind, p, aim, p.stamina, game.rng, side, p.power);
+  p.stamina = spend(p.stamina, kind, p.power);
   if (plan.tired) float(game, 'Mệt quá!', side);
   else if (kind !== 'bt') float(game, SHOTS[kind].name + '!', side);
   p.shot = 'bt';

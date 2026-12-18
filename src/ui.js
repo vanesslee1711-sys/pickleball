@@ -1,5 +1,5 @@
 import { startGame, getGame, getInput, fxState, hooks, pause } from './main.js';
-import { SHOTS } from './shots.js';
+import { SHOTS, costFor, clampPower } from './shots.js';
 import { LADDER_STAGES } from './ai.js';
 import { storage, DEFAULT_SETTINGS } from './storage.js';
 import * as audio from './audio.js';
@@ -33,10 +33,11 @@ function show(id) {
   $('shotsA').hidden = !inGame || getGame()?.mode !== 'local2';
   if (id === 'menu') { $('ladderBtn').textContent = `Khó dần · Bậc ${ladderStage}/${LADDER_STAGES}`; $('bestTxt').textContent = best ? `Kỷ lục chuỗi: ${best}` : 'Chạm để bắt đầu một trận thư giãn'; pause(true); }
   if (id === 'settings') renderSettings();
+  if (id === 'pauseMenu') renderPower();
 }
 
 function shotBar(el, side) {
-  el.innerHTML = Object.entries(SHOTS).map(([k, s]) => `<button data-shot="${k}">${s.name}<small>−${s.cost}</small></button>`).join('');
+  el.innerHTML = Object.entries(SHOTS).map(([k, s]) => `<button data-shot="${k}">${s.name}<small>−${costFor(k, settings.power)}</small></button>`).join('');
   el.querySelectorAll('button').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); audio.unlock(); getInput()?.setShot(side, b.dataset.shot); }));
 }
 shotBar($('shotsP'), 'P');
@@ -47,12 +48,25 @@ function renderSettings() {
   document.querySelectorAll('[data-sound]').forEach((b) => b.classList.toggle('on', (b.dataset.sound === '1') === settings.sound));
   $('ctlHint').textContent = HINT[settings.control];
   document.querySelectorAll('[data-fs]').forEach((b) => b.classList.toggle('on', (b.dataset.fs === '1') === !!settings.fullscreen));
+  renderPower();
+}
+const POWER_HINT = {
+  1: 'Bóng chậm, rất chính xác, đỡ tốn thể lực.', 2: 'Bóng hơi chậm, chính xác hơn, ít tốn thể lực.',
+  3: 'Cân bằng giữa tốc độ, độ chính xác và thể lực.', 4: 'Bóng nhanh hơn nhưng tốn thể lực và dễ lệch hơn.',
+  5: 'Bóng rất nhanh, máy khó đỡ, nhưng rất tốn thể lực và dễ ra ngoài.',
+};
+function renderPower() {
+  settings.power = clampPower(settings.power);
+  document.querySelectorAll('[data-power]').forEach((b) => b.classList.toggle('on', Number(b.dataset.power) === settings.power));
+  document.querySelectorAll('[data-power-hint]').forEach((e) => { e.textContent = POWER_HINT[settings.power]; });
+  shotBar($('shotsP'), 'P');
+  shotBar($('shotsA'), 'A');
 }
 const save = () => storage.set('pb.settings', settings);
 
 function begin(opts) {
   lastOpts = opts;
-  const g = startGame(opts);
+  const g = startGame({ ...opts, power: settings.power });
   $('nP').textContent = g.mode === 'local2' ? 'Dưới' : 'Bạn';
   $('nA').textContent = g.mode === 'local2' ? 'Trên' : 'Máy';
   show(null);
@@ -74,6 +88,9 @@ document.querySelectorAll('[data-level]').forEach((b) => b.addEventListener('cli
 document.querySelectorAll('[data-control]').forEach((b) => b.addEventListener('click', () => { settings.control = b.dataset.control; save(); renderSettings(); }));
 document.querySelectorAll('[data-sound]').forEach((b) => b.addEventListener('click', () => { settings.sound = b.dataset.sound === '1'; audio.setMuted(!settings.sound); save(); renderSettings(); }));
 document.querySelectorAll('[data-fs]').forEach((b) => b.addEventListener('click', () => { settings.fullscreen = b.dataset.fs === '1'; save(); renderSettings(); }));
+document.querySelectorAll('[data-power]').forEach((b) => b.addEventListener('click', () => {
+  settings.power = clampPower(b.dataset.power); save(); getGame()?.setPower(settings.power); renderPower();
+}));
 $('fsBtn').addEventListener('click', () => fs.toggle());
 $('pauseBtn').addEventListener('click', () => { pause(true); show('pauseMenu'); });
 $('resumeBtn').addEventListener('click', () => { show(null); pause(false); });
