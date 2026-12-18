@@ -60,7 +60,7 @@ test('selected shot reverts to normal after a hit', () => {
   g.phase = 'rally'; g.lastHitter = 'A'; g.rallyHits = 2; g.bounces = 1;
   Object.assign(g.ball, { x: 3, y: 12.5, z: 0.6, vx: 0, vy: 1, vz: 0 });
   Object.assign(g.players.P, { x: 3, y: 12.8 });
-  g.step(1 / 120, inputs({ ...idle(), shot: 'manh' }));
+  g.step(1 / 120, inputs({ ...idle(), shot: 'manh', tap: true }));
   assert.equal(g.lastHitter, 'P');
   assert.equal(g.players.P.shot, 'bt');
   assert.equal(g.players.P.stamina > 74 && g.players.P.stamina < 76, true);
@@ -84,16 +84,23 @@ test('swipe volley while standing in the kitchen is a fault', () => {
   assert.deepEqual(g.match.score, { P: 0, A: 1 });
   assert.match(g.msg, /vô-lê trong vùng bếp/);
 });
-test('control A does not auto-volley from the kitchen, but hits after the bounce', () => {
-  const g = createGame({ mode: 'ai', level: 'tb', control: 'A', seed: 4 });
-  g.phase = 'rally'; g.lastHitter = 'A'; g.rallyHits = 3; g.bounces = 0;
-  Object.assign(g.ball, { x: 3, y: 7.6, z: 0.8, vx: 0, vy: 0.5, vz: 0 });
-  Object.assign(g.players.P, { x: 3, y: 7.4 });
-  g.step(1 / 120, inputs());
-  assert.equal(g.lastHitter, 'A');
-  g.bounces = 1;
-  g.step(1 / 120, inputs());
-  assert.equal(g.lastHitter, 'P');
+test('control A: no hit without a tap; tap in reach hits; tap volley in the kitchen is a fault', () => {
+  const setup = (y, bounces) => {
+    const g = createGame({ mode: 'ai', level: 'tb', control: 'A', seed: 4 });
+    g.match.server = 'A';
+    g.phase = 'rally'; g.lastHitter = 'A'; g.rallyHits = 3; g.bounces = bounces;
+    Object.assign(g.ball, { x: 3, y: y + 0.2, z: 0.8, vx: 0, vy: 0.5, vz: 0 });
+    Object.assign(g.players.P, { x: 3, y });
+    return g;
+  };
+  const g1 = setup(11, 1); g1.step(1 / 120, inputs());
+  assert.equal(g1.lastHitter, 'A', 'no auto-hit');
+  const g2 = setup(11, 1); g2.step(1 / 120, inputs({ ...idle(), tap: true }));
+  assert.equal(g2.lastHitter, 'P');
+  const g3 = setup(7.4, 0); g3.step(1 / 120, inputs({ ...idle(), tap: true }));
+  assert.equal(g3.phase, 'point'); assert.match(g3.msg, /vô-lê trong vùng bếp/);
+  const g4 = setup(7.4, 1); g4.step(1 / 120, inputs({ ...idle(), tap: true }));
+  assert.equal(g4.lastHitter, 'P', 'after the bounce, hitting from the kitchen is fine');
 });
 test('a serve into the kitchen is a fault', () => {
   const g = createGame({ mode: 'ai', level: 'tb', control: 'A', seed: 1 });

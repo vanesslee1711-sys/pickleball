@@ -5,7 +5,7 @@ import { createMatch, awardPoint, judgeBounce, netFault, serveSetup, serveTarget
 import { SHOTS, planShot, spend, regen, moveFactor, clampPower, DEFAULT_POWER } from './shots.js';
 import { LEVELS, ladderLevel, LADDER_STAGES, moveTarget, aiShot } from './ai.js';
 
-const REACH_AUTO = 1.05, REACH_SWIPE = 1.5, REACH_AI = 1.0;
+const REACH_SWIPE = 1.5, REACH_AI = 1.0;
 const POINT_PAUSE = 1.5, AI_SERVE_DELAY = 1.1;
 
 export function createGame({ mode = 'ai', level = 'tb', stage = 1, control = 'A', power = DEFAULT_POWER, seed = Date.now() } = {}) {
@@ -141,7 +141,12 @@ function stepSide(game, side, inp, dt) {
   const k = moveFactor(p.stamina);
   if (game.control === 'A') {
     if (inp.move && game.phase !== 'serve') { p.x += inp.move.dx * 1.4 * k; p.y += inp.move.dy * 1.4 * k; clampToHalf(p, side); }
-    if (game.phase === 'rally' && canHit(hitArgs(game, side, REACH_AUTO))) humanHit(game, side, autoAim(game, side));
+    // no auto-hit: a tap/click hits when the ball is in reach
+    if (game.phase === 'rally' && inp.tap) {
+      if (kitchenVolley(game, side, REACH_SWIPE)) return;
+      if (canHit(hitArgs(game, side, REACH_SWIPE))) humanHit(game, side, autoAim(game, side));
+      else { float(game, 'Hụt!', side); p.swing = 0.25; }
+    }
   } else if (game.control === 'C') {
     if (game.phase !== 'serve') moveToward(p, moveTarget(side, game.ball, game), 4.3 * k, dt);
     const c = inp.click;
