@@ -72,6 +72,15 @@ function court(ctx, v) {
   ctx.moveTo(mx, cy); ctx.lineTo(mx, cy + (COURT.NET - COURT.KITCHEN) * s);
   ctx.moveTo(mx, cy + (COURT.NET + COURT.KITCHEN) * s); ctx.lineTo(mx, cy + COURT.L * s);
   ctx.stroke();
+  // court name painted on the surround at both ends, like a real venue logo
+  ctx.save();
+  ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `800 ${Math.round(Math.max(11, s * 0.42))}px ${FONT}`;
+  const mid = cx + (COURT.W / 2) * s;
+  ctx.fillText('PICKLEBALL THƯ GIÃN', mid, cy + COURT.L * s + 0.62 * s, (COURT.W + 1.6) * s);
+  ctx.translate(mid, cy - 0.62 * s); ctx.rotate(Math.PI);
+  ctx.fillText('PICKLEBALL THƯ GIÃN', 0, 0, (COURT.W + 1.6) * s);
+  ctx.restore();
 }
 
 function net(ctx, v) {
