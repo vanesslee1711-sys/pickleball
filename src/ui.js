@@ -5,11 +5,13 @@ import { storage, DEFAULT_SETTINGS } from './storage.js';
 import * as audio from './audio.js';
 import { initTelegram } from './telegram.js';
 import { createFullscreen } from './fullscreen.js';
+import { CHARACTERS, charById, drawPerson } from './people.js';
+import { COURTS, courtById, drawCourtThumb } from './render.js';
 
 initTelegram(window, { onDeactivate: () => { if (getGame()) pause(true); } });
 
 const $ = (id) => document.getElementById(id);
-const screens = ['menu', 'levels', 'settings', 'pauseMenu', 'endScreen'];
+const screens = ['menu', 'levels', 'chon', 'settings', 'pauseMenu', 'endScreen'];
 let settings = { ...DEFAULT_SETTINGS, ...storage.get('pb.settings', {}) };
 let best = Number(storage.get('pb.best', 0)) || 0;
 const clampStage = (n) => Math.max(1, Math.min(LADDER_STAGES, Math.round(Number(n)) || 1));
@@ -34,6 +36,8 @@ function show(id) {
   $('shotsA').hidden = true;
   if (id === 'menu') { $('ladderBtn').textContent = `Khó dần · Bậc ${ladderStage}/${LADDER_STAGES}`; $('bestTxt').textContent = best ? `Kỷ lục chuỗi: ${best}` : 'Chạm để bắt đầu một trận thư giãn'; pause(true); }
   if (id === 'settings') renderSettings();
+  if (id === 'chon') renderPicks();
+  if (id === 'menu') $('chonBtn').textContent = `Nhân vật & sân · ${charById(settings.char).name} · ${courtById(settings.court).name}`;
   if (id === 'pauseMenu') renderPower();
 }
 
@@ -67,8 +71,49 @@ function renderPower() {
 }
 const save = () => storage.set('pb.settings', settings);
 
+// Character and court pickers: each card has a small canvas picture.
+function thumb(btn, w, h, paint) {
+  const c = document.createElement('canvas'), dpr = window.devicePixelRatio || 1;
+  c.width = w * dpr; c.height = h * dpr; btn.prepend(c);
+  const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); paint(ctx);
+}
+function charPicker(el, key) {
+  el.innerHTML = '';
+  for (const ch of CHARACTERS) {
+    const b = document.createElement('button');
+    b.innerHTML = `<span></span><small></small>`;
+    b.querySelector('span').textContent = ch.name; b.querySelector('small').textContent = ch.tag.split(' · ')[1] || '';
+    b.dataset.id = ch.id; b.setAttribute('aria-label', `${ch.name}, ${ch.tag}`);
+    thumb(b, 80, 96, (ctx) => drawPerson(ctx, 40, 90, 84, { x: 0, y: 0, swing: 0 }, ch, false));
+    b.addEventListener('click', () => { settings[key] = ch.id; save(); renderPicks(); });
+    el.append(b);
+  }
+}
+function courtPicker(el) {
+  el.innerHTML = '';
+  for (const ct of COURTS) {
+    const b = document.createElement('button');
+    b.innerHTML = `<span></span><small></small>`;
+    b.querySelector('span').textContent = ct.name; b.querySelector('small').textContent = ct.tag;
+    b.dataset.id = ct.id;
+    thumb(b, 100, 120, (ctx) => drawCourtThumb(ctx, 100, 120, ct.id));
+    b.addEventListener('click', () => { settings.court = ct.id; save(); renderPicks(); });
+    el.append(b);
+  }
+}
+let picksBuilt = false;
+function renderPicks() {
+  if (!picksBuilt) { charPicker($('pickP'), 'char'); charPicker($('pickA'), 'opp'); courtPicker($('pickCourt')); picksBuilt = true; }
+  for (const [id, key] of [['pickP', 'char'], ['pickA', 'opp'], ['pickCourt', 'court']]) {
+    $(id).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.id === settings[key]));
+  }
+}
+const applyLooks = () => { fxState.chars = { P: settings.char, A: settings.opp }; fxState.court = settings.court; };
+applyLooks();
+
 function begin(opts) {
   lastOpts = opts;
+  applyLooks();
   const g = startGame({ ...opts, power: settings.power });
   $('nP').textContent = g.mode === 'local2' ? 'Dưới' : 'Bạn';
   $('nA').textContent = g.mode === 'local2' ? 'Trên' : 'Máy';
