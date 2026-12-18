@@ -164,3 +164,11 @@ test('a click that misses still swings the arm', () => {
   g.step(1 / 120, inputs({ ...idle(), click: { left: false } }));
   assert.ok(g.players.P.swing > 0.2);
 });
+test('a click swings the arm even with no ball around (any phase)', () => {
+  for (const control of ['A', 'B', 'C']) {
+    const g = createGame({ mode: 'ai', level: 'tb', control, seed: 3 });
+    g.phase = 'point'; g.timer = 1;
+    g.step(1 / 120, inputs({ ...idle(), tap: true, click: { left: true } }));
+    assert.ok(g.players.P.swing > 0.2, control);
+  }
+});

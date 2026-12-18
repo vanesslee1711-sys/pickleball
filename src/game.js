@@ -173,6 +173,11 @@ function stepSide(game, side, inp, dt) {
 export function step(game, dt, inputs) {
   const inP = inputs.P, inA = game.mode === 'local2' ? inputs.A : { move: null, swipe: null, tap: false, shot: null };
   for (const s of ['P', 'A']) game.players[s].swing = Math.max(0, game.players[s].swing - dt);
+  // every click / tap / swipe swings the paddle, ball or no ball
+  if (game.phase !== 'end') for (const s of ['P', 'A']) {
+    const inp = s === 'P' ? inP : inA;
+    if (isHuman(game, s) && (inp.click || inp.tap || inp.swipe)) game.players[s].swing = 0.25;
+  }
 
   if (game.phase === 'end') { if (inP.tap || inA.tap) newMatch(game); return; }
 
