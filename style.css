@@ -42,6 +42,14 @@ header .mid { display: flex; gap: 6px; }
 .seg5 { grid-template-columns: repeat(5, 1fr); gap: 3px; padding: 4px; }
 .seg5 button { font-size: 12.5px; padding-left: 2px; padding-right: 2px; }
 .seg button.on { background: var(--blue); color: #fff; }
+#chon { justify-content: flex-start; }
+.pick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: min(360px, 100%); }
+.pick3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pick button { display: flex; flex-direction: column; align-items: center; padding: 4px 2px 6px; border-radius: 14px; font-size: 14px; line-height: 1.1; border: 2px solid transparent; }
+.pick button canvas { position: static; width: 100%; height: 96px; touch-action: auto; }
+.pick3 button canvas { height: 120px; }
+.pick button small { font-weight: 500; opacity: .75; font-size: 11px; margin-top: 2px; }
+.pick button.on { border-color: var(--acc); background: #24513a; }
 @media (max-height: 420px) {
   .screen { gap: 8px; padding: 12px; }
   .screen h1 { font-size: 30px; }

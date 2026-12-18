@@ -25,6 +25,7 @@
   <button class="big" data-go="levels">Chơi với máy</button>
   <button class="big" data-go="ladder" id="ladderBtn">Khó dần</button>
   <button class="big" data-go="local2">2 người chung máy</button>
+  <button data-go="chon" id="chonBtn">Nhân vật &amp; sân</button>
   <button data-go="settings">Cài đặt</button>
 </section>
 <section class="screen" id="levels" hidden>
@@ -33,6 +34,16 @@
   <button class="big" data-level="hay">Hay</button>
   <button class="big" data-level="ht">Huyền thoại</button>
   <button data-go="menu">Quay lại</button>
+</section>
+<section class="screen" id="chon" hidden>
+  <h2>Nhân vật &amp; sân</h2>
+  <p class="label">Nhân vật của bạn</p>
+  <div class="pick" id="pickP"></div>
+  <p class="label">Đối thủ (máy hoặc người thứ 2)</p>
+  <div class="pick" id="pickA"></div>
+  <p class="label">Sân thi đấu</p>
+  <div class="pick pick3" id="pickCourt"></div>
+  <button class="big" data-go="menu">Xong</button>
 </section>
 <section class="screen" id="settings" hidden>
   <h2>Cài đặt</h2>
