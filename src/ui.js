@@ -30,8 +30,9 @@ function show(id) {
   for (const s of screens) $(s).hidden = s !== id;
   const inGame = id === null || id === 'pauseMenu' || id === 'endScreen';
   $('hud').hidden = !inGame;
-  $('shotsP').hidden = !inGame;
-  $('shotsA').hidden = !inGame || getGame()?.mode !== 'local2';
+  // shot buttons now follow the player on the court (render.js chips)
+  $('shotsP').hidden = true;
+  $('shotsA').hidden = true;
   if (id === 'menu') { $('ladderBtn').textContent = `Khó dần · Bậc ${ladderStage}/${LADDER_STAGES}`; $('bestTxt').textContent = best ? `Kỷ lục chuỗi: ${best}` : 'Chạm để bắt đầu một trận thư giãn'; pause(true); }
   if (id === 'settings') renderSettings();
   if (id === 'pauseMenu') renderPower();
@@ -43,6 +44,9 @@ function shotBar(el, side) {
 }
 shotBar($('shotsP'), 'P');
 shotBar($('shotsA'), 'A');
+// keyboard: 1 Bổng · 2 Thả nhẹ · 3 Bình thường · 4 Mạnh
+const KEYS = { 1: 'bong', 2: 'tha', 3: 'bt', 4: 'manh' };
+document.addEventListener('keydown', (e) => { if (KEYS[e.key]) getInput()?.setShot('P', KEYS[e.key]); });
 
 function renderSettings() {
   document.querySelectorAll('[data-control]').forEach((b) => b.classList.toggle('on', b.dataset.control === settings.control));
@@ -62,6 +66,9 @@ function renderPower() {
   document.querySelectorAll('[data-power-hint]').forEach((e) => { e.textContent = POWER_HINT[settings.power]; });
   shotBar($('shotsP'), 'P');
   shotBar($('shotsA'), 'A');
+// keyboard: 1 Bổng · 2 Thả nhẹ · 3 Bình thường · 4 Mạnh
+const KEYS = { 1: 'bong', 2: 'tha', 3: 'bt', 4: 'manh' };
+document.addEventListener('keydown', (e) => { if (KEYS[e.key]) getInput()?.setShot('P', KEYS[e.key]); });
 }
 const save = () => storage.set('pb.settings', settings);
 

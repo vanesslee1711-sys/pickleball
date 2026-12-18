@@ -12,6 +12,35 @@ export function fitView(cssW, cssH) {
 }
 export const toScreen = (v, x, y) => [v.ox + (x - WORLD.x0) * v.scale, v.oy + (y - WORLD.y0) * v.scale];
 
+/** Shot-kind chips that follow each human player (behind them, away from the net). */
+const CHIPS = [['bong', 'Bổng'], ['tha', 'Nhẹ'], ['bt', 'Thường'], ['manh', 'Mạnh']];
+export function chipLayout(v, game) {
+  const out = [];
+  const sides = game.mode === 'local2' ? ['P', 'A'] : ['P'];
+  const w = Math.max(50, Math.min(64, v.scale * 1.1)), h = 26, gap = 5, row = 4 * w + 3 * gap;
+  for (const side of sides) {
+    const [px, py] = toScreen(v, game.players[side].x, game.players[side].y);
+    const x0 = Math.max(4, Math.min(v.W - row - 4, px - row / 2));
+    const y = side === 'P' ? Math.min(v.H - h - 4, py + 10) : Math.max(4, py - 10 - h - v.scale * 1.4);
+    CHIPS.forEach(([kind, label], i) => out.push({ side, kind, label, x: x0 + i * (w + gap), y, w, h }));
+  }
+  return out;
+}
+export const chipAt = (chips, sx, sy) => chips.find((c) => sx >= c.x - 3 && sx <= c.x + c.w + 3 && sy >= c.y - 4 && sy <= c.y + c.h + 4);
+
+function chips(ctx, v, game) {
+  ctx.font = `700 13px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const c of chipLayout(v, game)) {
+    const on = game.players[c.side].shot === c.kind;
+    ctx.fillStyle = on ? '#ffd65a' : 'rgba(20, 40, 30, 0.72)';
+    rr(ctx, c.x, c.y, c.w, c.h, 9); ctx.fill();
+    ctx.fillStyle = on ? '#1b1b1b' : '#fff';
+    ctx.save(); ctx.translate(c.x + c.w / 2, c.y + c.h / 2 + 1);
+    if (c.side === 'A') ctx.rotate(Math.PI);
+    ctx.fillText(c.label, 0, 0); ctx.restore();
+  }
+}
+
 function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
 
 function court(ctx, v) {
@@ -87,6 +116,7 @@ export function draw(ctx, game, v, fx) {
   net(ctx, v);
   if (!far) ball(ctx, v, game.ball);
   player(ctx, v, game.players.P, 'P', true);
+  if (game.phase !== 'end') chips(ctx, v, game);
 
   // HUD
   const local2 = game.mode === 'local2';

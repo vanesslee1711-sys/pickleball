@@ -1,6 +1,6 @@
 import { createGame } from './game.js';
 import { createInput } from './input.js';
-import { fitView, draw } from './render.js';
+import { fitView, draw, chipLayout, chipAt } from './render.js';
 import { canHit } from './rules.js';
 
 const canvas = document.getElementById('c'), wrap = document.getElementById('wrap'), ctx = canvas.getContext('2d');
@@ -35,6 +35,10 @@ canvas.addEventListener('pointerdown', (e) => {
   if (!input) return;
   canvas.setPointerCapture(e.pointerId);
   if (fx.paused) { fx.paused = false; return; }
+  // a press on a shot chip next to the player picks that shot (no move, no swing)
+  const r = canvas.getBoundingClientRect();
+  const chip = game && chipAt(chipLayout(view, game), e.clientX - r.left, e.clientY - r.top);
+  if (chip) { canvas.releasePointerCapture(e.pointerId); input.setShot(chip.side, chip.kind); return; }
   input.onDown(ptr(e));
 });
 canvas.addEventListener('pointermove', (e) => input?.onMove(ptr(e)));
