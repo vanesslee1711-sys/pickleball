@@ -1,5 +1,6 @@
 import { COURT } from './court.js';
 import { inKitchen } from './rules.js';
+import { suggestShot } from './coach.js';
 import { drawPerson, LOOKS } from './people.js';
 
 const WORLD = { x0: -1.5, y0: -1.8, w: 9.1, h: 17.0 };
@@ -12,17 +13,22 @@ export function fitView(cssW, cssH) {
 }
 export const toScreen = (v, x, y) => [v.ox + (x - WORLD.x0) * v.scale, v.oy + (y - WORLD.y0) * v.scale];
 
-/** Shot-kind chips that follow each human player (behind them, away from the net). */
-const CHIPS = [['bong', 'Bổng'], ['tha', 'Nhẹ'], ['bt', 'Thường'], ['manh', 'Mạnh']];
+/** Shot-kind chips in a ring around each human player (10, 2, 4 and 8 o'clock). */
+const CHIPS = [['bong', 'Bổng', 150], ['tha', 'Nhẹ', 30], ['bt', 'Thường', -150], ['manh', 'Mạnh', -30]];
 export function chipLayout(v, game) {
   const out = [];
   const sides = game.mode === 'local2' ? ['P', 'A'] : ['P'];
-  const w = Math.max(50, Math.min(64, v.scale * 1.1)), h = 26, gap = 5, row = 4 * w + 3 * gap;
+  const w = Math.max(50, Math.min(64, v.scale * 1.1)), h = 26;
+  const rx = Math.max(52, v.scale * 1.15), ry = Math.max(40, v.scale * 0.85);
   for (const side of sides) {
     const [px, py] = toScreen(v, game.players[side].x, game.players[side].y);
-    const x0 = Math.max(4, Math.min(v.W - row - 4, px - row / 2));
-    const y = side === 'P' ? Math.min(v.H - h - 4, py + 10) : Math.max(4, py - 10 - h - v.scale * 1.4);
-    CHIPS.forEach(([kind, label], i) => out.push({ side, kind, label, x: x0 + i * (w + gap), y, w, h }));
+    const flip = side === 'A' ? -1 : 1, cy = py - flip * v.scale * 0.7; // around the body, not the feet
+    for (const [kind, label, deg] of CHIPS) {
+      const a = (deg * Math.PI) / 180;
+      const x = Math.max(2, Math.min(v.W - w - 2, px + flip * rx * Math.cos(a) - w / 2));
+      const y = Math.max(2, Math.min(v.H - h - 2, cy - flip * ry * Math.sin(a) - h / 2));
+      out.push({ side, kind, label, x, y, w, h });
+    }
   }
   return out;
 }
@@ -30,10 +36,18 @@ export const chipAt = (chips, sx, sy) => chips.find((c) => sx >= c.x - 3 && sx <
 
 function chips(ctx, v, game) {
   ctx.font = `700 13px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const hint = { P: suggestShot(game, 'P')?.kind, A: suggestShot(game, 'A')?.kind };
+  const blink = 0.5 + 0.5 * Math.sin(performance.now() / 110);
   for (const c of chipLayout(v, game)) {
     const on = game.players[c.side].shot === c.kind;
     ctx.fillStyle = on ? '#ffd65a' : 'rgba(20, 40, 30, 0.72)';
     rr(ctx, c.x, c.y, c.w, c.h, 9); ctx.fill();
+    if (hint[c.side] === c.kind) { // suggested shot: blinking green
+      ctx.save(); ctx.globalAlpha = 0.35 + 0.65 * blink;
+      ctx.fillStyle = on ? 'rgba(46, 204, 113, 0.55)' : '#2ecc71'; rr(ctx, c.x, c.y, c.w, c.h, 9); ctx.fill();
+      ctx.strokeStyle = '#b8ffd0'; ctx.lineWidth = 2.5; rr(ctx, c.x - 2, c.y - 2, c.w + 4, c.h + 4, 11); ctx.stroke();
+      ctx.restore();
+    }
     ctx.fillStyle = on ? '#1b1b1b' : '#fff';
     ctx.save(); ctx.translate(c.x + c.w / 2, c.y + c.h / 2 + 1);
     if (c.side === 'A') ctx.rotate(Math.PI);
