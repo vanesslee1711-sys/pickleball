@@ -99,6 +99,7 @@ hooks.onEvents = (events, g) => {
     }
   }
   $('sP').textContent = g.match.score.P; $('sA').textContent = g.match.score.A;
+  $('sP').classList.toggle('srv', g.match.server === 'P'); $('sA').classList.toggle('srv', g.match.server === 'A');
   for (const side of ['P', 'A']) {
     const cur = g.players[side].shot;
     $(side === 'P' ? 'shotsP' : 'shotsA').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.shot === cur));

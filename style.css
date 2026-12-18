@@ -10,6 +10,9 @@ header { width: 100%; max-width: 520px; display: flex; align-items: center; just
 .score { display: flex; align-items: center; gap: 8px; font-weight: 800; }
 .score span { font-size: 26px; background: var(--card); border-radius: 12px; padding: 0 12px; min-width: 48px; text-align: center; }
 .score .p { color: #ff8a6b; } .score .a { color: #a99cff; }
+.score span { position: relative; }
+.score span.srv { box-shadow: 0 0 0 2px #f5e03b; }
+.score span.srv::after { content: ''; position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border-radius: 50%; background: #f5e03b; }
 .score small { font-size: 14px; opacity: .8; }
 button { font: inherit; font-weight: 700; color: var(--ink); background: var(--card); border: 0; border-radius: 14px; min-height: 44px; padding: 6px 14px; cursor: pointer; touch-action: manipulation; }
 button:focus-visible { outline: 3px solid var(--acc); }

@@ -1,7 +1,7 @@
 import { COURT } from './court.js';
 
 const WORLD = { x0: -1.5, y0: -1.8, w: 9.1, h: 17.0 };
-const COL = { grass: '#3d9a5e', grass2: '#2f8550', apron: '#4f7fb0', court: '#2f6fb5', kitchen: '#3b82c4', ball: '#f5e03b', ballEdge: '#b8a21a', P: '#ff6b4a', A: '#6c5ce7' };
+const COL = { grass: '#3d9a5e', grass2: '#2f8550', apron: '#4f7fb0', court: '#2f6fb5', kitchen: '#4b95d8', ball: '#f5e03b', ballEdge: '#b8a21a', P: '#ff6b4a', A: '#6c5ce7' };
 const FONT = '"Baloo 2", system-ui, sans-serif';
 
 export function fitView(cssW, cssH) {

@@ -1,7 +1,7 @@
 import { COURT, clamp, other } from './court.js';
 import { makeRng, rand } from './rng.js';
 import { stepBall, aimShot } from './physics.js';
-import { createMatch, awardPoint, judgeBounce, netFault, serveSetup, serveTarget, canHit } from './rules.js';
+import { createMatch, awardPoint, judgeBounce, netFault, serveSetup, serveTarget, serviceBox, canHit } from './rules.js';
 import { SHOTS, planShot, spend, regen, moveFactor } from './shots.js';
 import { LEVELS, ladderLevel, LADDER_STAGES, moveTarget, aiShot } from './ai.js';
 
@@ -42,7 +42,7 @@ function setupServe(game) {
   Object.assign(game.players.A, s.A, { swing: 0 });
   Object.assign(game.ball, s.ball, { vx: 0, vy: 0, vz: 0 });
   game.phase = 'serve'; game.lastHitter = null; game.bounces = 0; game.rallyHits = 0;
-  game.hard = false; game.aiReply = undefined;
+  game.hard = false; game.aiReply = undefined; game.serveBox = serviceBox(game.match);
   const server = game.match.server;
   game.timer = isHuman(game, server) ? 0 : AI_SERVE_DELAY;
   game.msg = isHuman(game, server)
@@ -95,10 +95,11 @@ function autoAim(game, side) {
 
 function endPoint(game, result) {
   if (game.phase !== 'rally') return;
-  awardPoint(game.match, result.winner);
+  const scored = awardPoint(game.match, result.winner);
   game.best = Math.max(game.best, game.rallyHits);
   game.phase = 'point'; game.timer = POINT_PAUSE;
-  game.msg = `Điểm cho ${label(game, result.winner)} · ${result.reason}`;
+  game.msg = scored ? `Điểm cho ${label(game, result.winner)} · ${result.reason}`
+    : `Đổi giao, ${label(game, result.winner)} giao · ${result.reason}`;
   game.events.push({ type: 'point', side: result.winner, reason: result.reason });
 }
 
@@ -136,7 +137,10 @@ function stepSide(game, side, inp, dt) {
     if (game.phase !== 'serve') moveToward(p, moveTarget(side, game.ball, game), 4.3 * k, dt);
     const sw = inp.swipe;
     if (game.phase === 'rally' && sw && sw.dy < -25) {
-      if (canHit(hitArgs(game, side, REACH_SWIPE))) {
+      if (canHit({ ...hitArgs(game, side, REACH_SWIPE), kitchenOk: true }) && !canHit(hitArgs(game, side, REACH_SWIPE))) {
+        endPoint(game, { winner: other(side), reason: 'vô-lê trong vùng bếp' });
+        return;
+      } else if (canHit(hitArgs(game, side, REACH_SWIPE))) {
         const depth = 1.3 + clamp(sw.power, 0.3, 1.35) * 4.9;
         const ty = side === 'P' ? COURT.NET - depth : COURT.NET + depth;
         const tx = game.ball.x + (sw.dx / -sw.dy) * Math.abs(game.ball.y - ty);
@@ -191,7 +195,8 @@ export function step(game, dt, inputs) {
   if (r.net) { game.events.push({ type: 'net' }); endPoint(game, netFault(game.lastHitter)); return; }
   if (r.bounced) {
     game.events.push({ type: 'bounce' });
-    const verdict = judgeBounce({ x: game.ball.x, y: game.ball.y, lastHitter: game.lastHitter, bounces: game.bounces });
+    const serveBox = game.rallyHits === 0 ? game.serveBox : null;
+    const verdict = judgeBounce({ x: game.ball.x, y: game.ball.y, lastHitter: game.lastHitter, bounces: game.bounces, serveBox });
     game.bounces++;
     if (verdict) { endPoint(game, verdict); return; }
   }
