@@ -1,6 +1,6 @@
 // Pointer events → per-side input. Pure: takes plain {pointerId, clientX, clientY, yFraction}.
 const TAP_PX = 15;
-const empty = () => ({ move: null, swipe: null, tap: false, shot: null, click: null });
+const empty = () => ({ move: null, swipe: null, tap: false, shot: null });
 
 export function createInput({ mode, control, metresPerPx, canvasH }) {
   let cfg = { mode, control, metresPerPx, canvasH };
@@ -16,8 +16,6 @@ export function createInput({ mode, control, metresPerPx, canvasH }) {
   return {
     configure(next) { cfg = { ...cfg, ...next }; },
     onDown(e) {
-      // control C: the press itself is the swing (left/right half of the screen picks the side)
-      if (cfg.control === 'C') acc[sideFor(e)].click = { left: (e.xFraction ?? 0.5) < 0.5 };
       pointers.set(e.pointerId, { side: sideFor(e), sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, travel: 0 });
     },
     onMove(e) {
@@ -39,12 +37,6 @@ export function createInput({ mode, control, metresPerPx, canvasH }) {
     },
     onCancel(e) { pointers.delete(e.pointerId); },
     setShot(side, kind) { acc[side].shot = kind; },
-    /** A press on a shot chip: pick that shot and hit with it at once. */
-    pressChip(side, kind, left) {
-      acc[side].shot = kind;
-      if (cfg.control === 'C') acc[side].click = { left };
-      acc[side].tap = true; // serves in the serve phase; hits in controls A and B
-    },
     take() { const out = acc; acc = { P: empty(), A: empty() }; return out; },
   };
 }

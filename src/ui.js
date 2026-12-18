@@ -23,9 +23,7 @@ const fs = createFullscreen({ tg: window.Telegram?.WebApp?.initData ? window.Tel
 $('fsBtn').hidden = !fs.supported;
 document.querySelectorAll('[data-fs-only]').forEach((e) => { e.hidden = !fs.supported; });
 
-const CHIP_TIP = ' Bấm vào nút kiểu đánh quanh nhân vật để đánh luôn bằng kiểu đó (nút nhấp nháy xanh là gợi ý).';
-const HINT = { A: 'Kéo ngón tay (hoặc chuột) để chạy. Nhấp hoặc chạm nhanh khi bóng vào vòng tròn để đánh, không nhấp thì không đánh.', B: 'Nhân vật tự chạy. Vuốt lên khi bóng tới gần: hướng vuốt là hướng bóng, vuốt dài là đánh mạnh.',
-  C: 'Nhân vật tự chạy. Nhấp chuột (hoặc chạm) khi bóng vào vòng tròn để đánh: nhấp nửa trái đánh sang trái, nửa phải đánh sang phải. Nhấp sớm hay trễ là hụt.' };
+const HOW_TO = 'Kéo ngón tay (hoặc chuột) để chạy, nhân vật tự đánh khi bóng tới. Bấm các nút quanh nhân vật để đổi kiểu đánh (nút nhấp nháy xanh là gợi ý), hoặc phím 1–4 trên máy tính.';
 
 function show(id) {
   for (const s of screens) $(s).hidden = s !== id;
@@ -50,9 +48,8 @@ const KEYS = { 1: 'bong', 2: 'tha', 3: 'bt', 4: 'manh' };
 document.addEventListener('keydown', (e) => { if (KEYS[e.key]) getInput()?.setShot('P', KEYS[e.key]); });
 
 function renderSettings() {
-  document.querySelectorAll('[data-control]').forEach((b) => b.classList.toggle('on', b.dataset.control === settings.control));
   document.querySelectorAll('[data-sound]').forEach((b) => b.classList.toggle('on', (b.dataset.sound === '1') === settings.sound));
-  $('ctlHint').textContent = HINT[settings.control] + CHIP_TIP;
+  $('ctlHint').textContent = HOW_TO;
   document.querySelectorAll('[data-fs]').forEach((b) => b.classList.toggle('on', (b.dataset.fs === '1') === !!settings.fullscreen));
   renderPower();
 }
@@ -67,9 +64,6 @@ function renderPower() {
   document.querySelectorAll('[data-power-hint]').forEach((e) => { e.textContent = POWER_HINT[settings.power]; });
   shotBar($('shotsP'), 'P');
   shotBar($('shotsA'), 'A');
-// keyboard: 1 Bổng · 2 Thả nhẹ · 3 Bình thường · 4 Mạnh
-const KEYS = { 1: 'bong', 2: 'tha', 3: 'bt', 4: 'manh' };
-document.addEventListener('keydown', (e) => { if (KEYS[e.key]) getInput()?.setShot('P', KEYS[e.key]); });
 }
 const save = () => storage.set('pb.settings', settings);
 
@@ -86,15 +80,14 @@ function begin(opts) {
 document.addEventListener('pointerdown', () => audio.unlock(), { capture: true });
 document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => {
   const go = b.dataset.go;
-  if (go === 'local2') begin({ mode: 'local2', level: settings.level, control: 'A' });
-  else if (go === 'ladder') begin({ mode: 'ladder', stage: ladderStage, control: settings.control });
+  if (go === 'local2') begin({ mode: 'local2', level: settings.level });
+  else if (go === 'ladder') begin({ mode: 'ladder', stage: ladderStage });
   else show(go);
 }));
 document.querySelectorAll('[data-level]').forEach((b) => b.addEventListener('click', () => {
   settings.level = b.dataset.level; save();
-  begin({ mode: 'ai', level: settings.level, control: settings.control });
+  begin({ mode: 'ai', level: settings.level });
 }));
-document.querySelectorAll('[data-control]').forEach((b) => b.addEventListener('click', () => { settings.control = b.dataset.control; save(); renderSettings(); }));
 document.querySelectorAll('[data-sound]').forEach((b) => b.addEventListener('click', () => { settings.sound = b.dataset.sound === '1'; audio.setMuted(!settings.sound); save(); renderSettings(); }));
 document.querySelectorAll('[data-fs]').forEach((b) => b.addEventListener('click', () => { settings.fullscreen = b.dataset.fs === '1'; save(); renderSettings(); }));
 document.querySelectorAll('[data-power]').forEach((b) => b.addEventListener('click', () => {

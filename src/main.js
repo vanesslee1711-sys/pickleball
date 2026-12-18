@@ -1,12 +1,11 @@
 import { createGame } from './game.js';
 import { createInput } from './input.js';
 import { fitView, draw, chipLayout, chipAt } from './render.js';
-import { canHit } from './rules.js';
 
 const canvas = document.getElementById('c'), wrap = document.getElementById('wrap'), ctx = canvas.getContext('2d');
 const debug = new URLSearchParams(location.search).has('debug');
 let view = fitView(1, 1), game = null, input = null;
-const fx = { floats: [], paused: false, best: 0, canSwipeHit: false };
+const fx = { floats: [], paused: false, best: 0 };
 
 function resize() {
   const dpr = window.devicePixelRatio || 1, w = wrap.clientWidth, h = wrap.clientHeight;
@@ -35,10 +34,10 @@ canvas.addEventListener('pointerdown', (e) => {
   if (!input) return;
   canvas.setPointerCapture(e.pointerId);
   if (fx.paused) { fx.paused = false; return; }
-  // a press on a shot chip around the player picks that shot and hits with it
+  // a press on a shot chip around the player only changes the shot kind (hitting is automatic)
   const r = canvas.getBoundingClientRect();
   const chip = game && chipAt(chipLayout(view, game), e.clientX - r.left, e.clientY - r.top);
-  if (chip) { canvas.releasePointerCapture(e.pointerId); input.pressChip(chip.side, chip.kind, chip.x + chip.w / 2 < view.W / 2); return; }
+  if (chip) { canvas.releasePointerCapture(e.pointerId); input.setShot(chip.side, chip.kind); return; }
   input.onDown(ptr(e));
 });
 canvas.addEventListener('pointermove', (e) => input?.onMove(ptr(e)));
@@ -62,7 +61,6 @@ function frame(t) {
     hooks.onEvents?.(game.events, game);
     game.events.length = 0;
     fx.best = Math.max(fx.best, game.best);
-    fx.canSwipeHit = game.phase === 'rally' && canHit({ side: 'P', pos: game.players.P, ball: game.ball, lastHitter: game.lastHitter, bounces: game.bounces, rallyHits: game.rallyHits, reach: 1.5 });
   }
   const step = Math.min(0.05, 1 / 60);
   for (const f of fx.floats) { f.t -= step; f.y -= step * 0.8; }

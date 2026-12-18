@@ -164,9 +164,4 @@ export function draw(ctx, game, v, fx) {
   const msgY = toScreen(v, 0, COURT.NET + 1.6)[1];
   if (fx.paused) pill(ctx, v, 'Tạm dừng · chạm để chơi tiếp', msgY);
   else if (game.phase !== 'rally' && game.msg && game.phase !== 'end') pill(ctx, v, game.msg, msgY);
-  if (game.phase === 'rally' && fx.canSwipeHit) {
-    const [x, y] = toScreen(v, game.players.P.x, game.players.P.y);
-    ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 3; ctx.setLineDash([6, 5]);
-    ctx.beginPath(); ctx.arc(x, y, v.scale, 0, 7); ctx.stroke(); ctx.setLineDash([]);
-  }
 }

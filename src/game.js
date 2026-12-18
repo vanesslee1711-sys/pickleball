@@ -5,15 +5,15 @@ import { createMatch, awardPoint, judgeBounce, netFault, serveSetup, serveTarget
 import { SHOTS, planShot, spend, regen, moveFactor, clampPower, DEFAULT_POWER } from './shots.js';
 import { LEVELS, ladderLevel, LADDER_STAGES, moveTarget, aiShot } from './ai.js';
 
-const REACH_SWIPE = 1.5, REACH_AI = 1.0;
+const REACH_AUTO = 1.05, REACH_AI = 1.0;
 const POINT_PAUSE = 1.5, AI_SERVE_DELAY = 1.1;
 
-export function createGame({ mode = 'ai', level = 'tb', stage = 1, control = 'A', power = DEFAULT_POWER, seed = Date.now() } = {}) {
+export function createGame({ mode = 'ai', level = 'tb', stage = 1, power = DEFAULT_POWER, seed = Date.now() } = {}) {
   const ladder = mode === 'ladder';
   const ai = ladder ? ladderLevel(stage) : LEVELS[level];
   const game = {
     ai, levelName: ai.name, stage: ladder ? Math.max(1, Math.min(LADDER_STAGES, stage)) : null, target: ladder ? 7 : 11,
-    mode, level, control: mode === 'local2' ? 'A' : control, rng: makeRng(seed),
+    mode, level, control: 'A', rng: makeRng(seed), // one control scheme: drag to run, auto-hit
     phase: 'serve', match: createMatch(ladder ? 7 : 11),
     ball: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 },
     players: { P: newPlayer(), A: newPlayer() },
@@ -119,21 +119,6 @@ function clampToHalf(p, side) {
 
 const hitArgs = (game, side, reach) => ({ side, pos: game.players[side], ball: game.ball, lastHitter: game.lastHitter, bounces: game.bounces, rallyHits: game.rallyHits, reach });
 
-/** A deliberate volley (swipe/click) while standing in the kitchen loses the rally. */
-function kitchenVolley(game, side, reach) {
-  if (!canHit({ ...hitArgs(game, side, reach), kitchenOk: true }) || canHit(hitArgs(game, side, reach))) return false;
-  endPoint(game, { winner: other(side), reason: 'vô-lê trong vùng bếp' });
-  return true;
-}
-
-/** Hit (or miss) right now with the selected shot. Returns true if the rally ended. */
-function tapHit(game, side) {
-  if (kitchenVolley(game, side, REACH_SWIPE)) return true;
-  if (canHit(hitArgs(game, side, REACH_SWIPE))) humanHit(game, side, autoAim(game, side));
-  else { float(game, 'Hụt!', side); game.players[side].swing = 0.25; }
-  return false;
-}
-
 function stepSide(game, side, inp, dt) {
   const p = game.players[side];
   if (!isHuman(game, side)) {
@@ -147,36 +132,10 @@ function stepSide(game, side, inp, dt) {
   }
   if (inp.shot && SHOTS[inp.shot]) p.shot = inp.shot;
   const k = moveFactor(p.stamina);
-  if (game.control === 'A') {
-    if (inp.move && game.phase !== 'serve') { p.x += inp.move.dx * 1.4 * k; p.y += inp.move.dy * 1.4 * k; clampToHalf(p, side); }
-    // no auto-hit: a tap/click (or a shot chip) hits when the ball is in reach
-    if (game.phase === 'rally' && inp.tap && tapHit(game, side)) return;
-  } else if (game.control === 'C') {
-    if (game.phase !== 'serve') moveToward(p, moveTarget(side, game.ball, game), 4.3 * k, dt);
-    const c = inp.click;
-    if (game.phase === 'rally' && c) {
-      if (kitchenVolley(game, side, REACH_SWIPE)) return;
-      if (canHit(hitArgs(game, side, REACH_SWIPE))) {
-        // screen left/right; side A looks at the court upside down
-        const toLowX = side === 'P' ? c.left : !c.left, r = game.rng;
-        const tx = toLowX ? rand(r, 0.5, 2.2) : rand(r, 3.9, 5.6), d = rand(r, 0.8, 4.2);
-        humanHit(game, side, { tx, ty: side === 'P' ? d : COURT.L - d, speed: rand(r, 9, 12) });
-      } else { float(game, 'Hụt!', side); p.swing = 0.25; }
-    }
-  } else {
-    if (game.phase !== 'serve') moveToward(p, moveTarget(side, game.ball, game), 4.3 * k, dt);
-    if (game.phase === 'rally' && inp.tap && tapHit(game, side)) return; // a shot chip
-    const sw = inp.swipe;
-    if (game.phase === 'rally' && sw && sw.dy < -25) {
-      if (kitchenVolley(game, side, REACH_SWIPE)) return;
-      if (canHit(hitArgs(game, side, REACH_SWIPE))) {
-        const depth = 1.3 + clamp(sw.power, 0.3, 1.35) * 4.9;
-        const ty = side === 'P' ? COURT.NET - depth : COURT.NET + depth;
-        const tx = game.ball.x + (sw.dx / -sw.dy) * Math.abs(game.ball.y - ty);
-        humanHit(game, side, { tx, ty, speed: 7 + clamp(sw.power, 0.3, 1.35) * 6 });
-      } else { float(game, 'Hụt!', side); p.swing = 0.25; }
-    }
-  }
+  // you drag to run; hitting is automatic with the shot picked on the chips around the player
+  if (inp.move && game.phase !== 'serve') { p.x += inp.move.dx * 1.4 * k; p.y += inp.move.dy * 1.4 * k; clampToHalf(p, side); }
+  // canHit refuses volleys from the kitchen: the player waits for the bounce there
+  if (game.phase === 'rally' && canHit(hitArgs(game, side, REACH_AUTO))) humanHit(game, side, autoAim(game, side));
   p.stamina = regen(p.stamina, dt, game.phase === 'rally');
 }
 
@@ -186,7 +145,7 @@ export function step(game, dt, inputs) {
   // every click / tap / swipe swings the paddle, ball or no ball
   if (game.phase !== 'end') for (const s of ['P', 'A']) {
     const inp = s === 'P' ? inP : inA;
-    if (isHuman(game, s) && (inp.click || inp.tap || inp.swipe)) game.players[s].swing = 0.25;
+    if (isHuman(game, s) && (inp.tap || inp.swipe)) game.players[s].swing = 0.25;
   }
 
   if (game.phase === 'end') { if (inP.tap || inA.tap) newMatch(game); return; }
@@ -194,7 +153,7 @@ export function step(game, dt, inputs) {
   if (game.phase === 'serve') {
     const server = game.match.server, inp = server === 'P' ? inP : inA;
     if (isHuman(game, server)) {
-      if (inp.tap || (game.control === 'B' && inp.swipe)) {
+      if (inp.tap) {
         if (inp.shot && SHOTS[inp.shot]) game.players[server].shot = inp.shot;
         const t = serveTarget(game.match, game.rng);
         launch(game, server, t.tx, t.ty, t.speed, 0.45, false);
