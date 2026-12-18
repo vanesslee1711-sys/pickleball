@@ -23,7 +23,8 @@ const fs = createFullscreen({ tg: window.Telegram?.WebApp?.initData ? window.Tel
 $('fsBtn').hidden = !fs.supported;
 document.querySelectorAll('[data-fs-only]').forEach((e) => { e.hidden = !fs.supported; });
 
-const HINT = { A: 'Kéo ngón tay để chạy, tới gần bóng là tự đánh.', B: 'Nhân vật tự chạy. Vuốt lên khi bóng tới gần: hướng vuốt là hướng bóng, vuốt dài là đánh mạnh.' };
+const HINT = { A: 'Kéo ngón tay để chạy, tới gần bóng là tự đánh.', B: 'Nhân vật tự chạy. Vuốt lên khi bóng tới gần: hướng vuốt là hướng bóng, vuốt dài là đánh mạnh.',
+  C: 'Nhân vật tự chạy. Nhấp chuột (hoặc chạm) khi bóng vào vòng tròn để đánh: nhấp nửa trái đánh sang trái, nửa phải đánh sang phải. Nhấp sớm hay trễ là hụt.' };
 
 function show(id) {
   for (const s of screens) $(s).hidden = s !== id;

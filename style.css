@@ -34,6 +34,8 @@ header .mid { display: flex; gap: 6px; }
 .label { margin: 8px 0 0; font-weight: 700; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: min(320px, 100%); background: var(--card); padding: 5px; border-radius: 16px; }
 .seg button { background: transparent; font-size: 15px; }
+.seg3 { grid-template-columns: repeat(3, 1fr); }
+.seg3 button { font-size: 13px; }
 .seg5 { grid-template-columns: repeat(5, 1fr); gap: 3px; padding: 4px; }
 .seg5 button { font-size: 12.5px; padding-left: 2px; padding-right: 2px; }
 .seg button.on { background: var(--blue); color: #fff; }

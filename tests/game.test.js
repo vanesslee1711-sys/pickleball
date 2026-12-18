@@ -87,3 +87,27 @@ test('hit power setting: stored on players, changeable mid-game, drains more sta
   }
   if (hitSeen) assert.ok(before - g.players.P.stamina >= 10 - 1, 'strong normal shot costs ~10');
 });
+
+test('control C: no hit without a click, a click in reach hits toward the chosen side', () => {
+  const setup = () => {
+    const g = createGame({ mode: 'ai', level: 'tb', control: 'C', seed: 3 });
+    g.phase = 'rally'; g.lastHitter = 'A'; g.bounces = 1; g.rallyHits = 2;
+    Object.assign(g.players.P, { x: 3, y: 11 });
+    Object.assign(g.ball, { x: 3, y: 10.8, z: 0.6, vx: 0, vy: 0.1, vz: 0 });
+    return g;
+  };
+  const g1 = setup(); g1.step(1 / 120, inputs());
+  assert.equal(g1.lastHitter, 'A', 'auto-hit must not happen in control C');
+  const g2 = setup(); g2.step(1 / 120, inputs({ ...idle(), click: { left: true } }));
+  assert.equal(g2.lastHitter, 'P');
+  assert.ok(g2.ball.vx < 0, 'left click sends the ball left');
+});
+test('control C: a click with the ball far away is a miss', () => {
+  const g = createGame({ mode: 'ai', level: 'tb', control: 'C', seed: 3 });
+  g.phase = 'rally'; g.lastHitter = 'A'; g.bounces = 0; g.rallyHits = 2;
+  Object.assign(g.players.P, { x: 3, y: 12 });
+  Object.assign(g.ball, { x: 3, y: 3, z: 1, vx: 0, vy: 5, vz: 0 });
+  g.step(1 / 120, inputs({ ...idle(), click: { left: false } }));
+  assert.equal(g.lastHitter, 'A');
+  assert.ok(g.events.some((e) => e.text === 'Hụt!'));
+});

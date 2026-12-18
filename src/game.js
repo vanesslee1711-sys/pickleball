@@ -134,6 +134,17 @@ function stepSide(game, side, inp, dt) {
   if (game.control === 'A') {
     if (inp.move && game.phase !== 'serve') { p.x += inp.move.dx * 1.4 * k; p.y += inp.move.dy * 1.4 * k; clampToHalf(p, side); }
     if (game.phase === 'rally' && canHit(hitArgs(game, side, REACH_AUTO))) humanHit(game, side, autoAim(game, side));
+  } else if (game.control === 'C') {
+    if (game.phase !== 'serve') moveToward(p, moveTarget(side, game.ball, game), 4.3 * k, dt);
+    const c = inp.click;
+    if (game.phase === 'rally' && c) {
+      if (canHit(hitArgs(game, side, REACH_SWIPE))) {
+        // screen left/right; side A looks at the court upside down
+        const toLowX = side === 'P' ? c.left : !c.left, r = game.rng;
+        const tx = toLowX ? rand(r, 0.5, 2.2) : rand(r, 3.9, 5.6), d = rand(r, 0.8, 4.2);
+        humanHit(game, side, { tx, ty: side === 'P' ? d : COURT.L - d, speed: rand(r, 9, 12) });
+      } else float(game, 'Hụt!', side);
+    }
   } else {
     if (game.phase !== 'serve') moveToward(p, moveTarget(side, game.ball, game), 4.3 * k, dt);
     const sw = inp.swipe;
