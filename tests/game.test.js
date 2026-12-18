@@ -156,3 +156,11 @@ test('control C: clicking a volley while in the kitchen is a fault', () => {
   assert.equal(g.phase, 'point');
   assert.match(g.msg, /vô-lê trong vùng bếp/);
 });
+test('a click that misses still swings the arm', () => {
+  const g = createGame({ mode: 'ai', level: 'tb', control: 'C', seed: 3 });
+  g.phase = 'rally'; g.lastHitter = 'A'; g.bounces = 0; g.rallyHits = 2;
+  Object.assign(g.players.P, { x: 3, y: 12 });
+  Object.assign(g.ball, { x: 3, y: 3, z: 1, vx: 0, vy: 5, vz: 0 });
+  g.step(1 / 120, inputs({ ...idle(), click: { left: false } }));
+  assert.ok(g.players.P.swing > 0.2);
+});

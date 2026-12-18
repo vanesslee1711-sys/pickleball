@@ -152,7 +152,7 @@ function stepSide(game, side, inp, dt) {
         const toLowX = side === 'P' ? c.left : !c.left, r = game.rng;
         const tx = toLowX ? rand(r, 0.5, 2.2) : rand(r, 3.9, 5.6), d = rand(r, 0.8, 4.2);
         humanHit(game, side, { tx, ty: side === 'P' ? d : COURT.L - d, speed: rand(r, 9, 12) });
-      } else float(game, 'Hụt!', side);
+      } else { float(game, 'Hụt!', side); p.swing = 0.25; }
     }
   } else {
     if (game.phase !== 'serve') moveToward(p, moveTarget(side, game.ball, game), 4.3 * k, dt);
@@ -164,7 +164,7 @@ function stepSide(game, side, inp, dt) {
         const ty = side === 'P' ? COURT.NET - depth : COURT.NET + depth;
         const tx = game.ball.x + (sw.dx / -sw.dy) * Math.abs(game.ball.y - ty);
         humanHit(game, side, { tx, ty, speed: 7 + clamp(sw.power, 0.3, 1.35) * 6 });
-      } else float(game, 'Hụt!', side);
+      } else { float(game, 'Hụt!', side); p.swing = 0.25; }
     }
   }
   p.stamina = regen(p.stamina, dt, game.phase === 'rally');
