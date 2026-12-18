@@ -1,4 +1,5 @@
 import { COURT } from './court.js';
+import { drawPerson, LOOKS } from './people.js';
 
 const WORLD = { x0: -1.5, y0: -1.8, w: 9.1, h: 17.0 };
 const COL = { grass: '#3d9a5e', grass2: '#2f8550', apron: '#4f7fb0', court: '#2f6fb5', kitchen: '#4b95d8', ball: '#f5e03b', ballEdge: '#b8a21a', P: '#ff6b4a', A: '#6c5ce7' };
@@ -39,24 +40,9 @@ function net(ctx, v) {
   ctx.fillStyle = '#f4f4f4'; ctx.fillRect(x0, y - h - 3, w, 4);
 }
 
-function player(ctx, v, p, color, facingUp) {
-  const [x, y] = toScreen(v, p.x, p.y), r = v.scale * 0.36;
-  ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(x, y + r * 0.9, r * 1.1, r * 0.45, 0, 0, 7); ctx.fill();
-  const sw = p.swing > 0 ? Math.sin((1 - p.swing / 0.25) * Math.PI) * 1.2 : 0;
-  const ang = (facingUp ? -0.6 : 2.5) + (facingUp ? -sw : sw);
-  ctx.save(); ctx.translate(x + Math.cos(ang) * r * 1.5, y + Math.sin(ang) * r * 1.5); ctx.rotate(ang + Math.PI / 2);
-  ctx.fillStyle = '#22313f'; ctx.fillRect(-r * 0.08, 0, r * 0.16, r * 0.5);
-  ctx.fillStyle = facingUp ? '#ffd23f' : '#8ef0c8'; rr(ctx, -r * 0.32, -r * 0.55, r * 0.64, r * 0.6, r * 0.25); ctx.fill();
-  ctx.restore();
-  const g = ctx.createRadialGradient(x - r * 0.4, y - r * 0.5, r * 0.1, x, y, r);
-  g.addColorStop(0, '#ffffff66'); g.addColorStop(0.35, color); g.addColorStop(1, color);
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.lineWidth = 2; ctx.stroke();
-  const ey = facingUp ? -r * 0.2 : r * 0.15, look = facingUp ? -r * 0.05 : r * 0.05;
-  for (const k of [-1, 1]) {
-    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x + k * r * 0.32, y + ey, r * 0.17, 0, 7); ctx.fill();
-    ctx.fillStyle = '#1b1b1b'; ctx.beginPath(); ctx.arc(x + k * r * 0.32, y + ey + look, r * 0.08, 0, 7); ctx.fill();
-  }
+function player(ctx, v, p, side, facingUp) {
+  const [x, y] = toScreen(v, p.x, p.y);
+  drawPerson(ctx, x, y, v.scale * 1.5, p, LOOKS[side], facingUp);
 }
 
 function ball(ctx, v, b) {
@@ -90,11 +76,11 @@ export function draw(ctx, game, v, fx) {
   ctx.clearRect(0, 0, v.W, v.H);
   court(ctx, v);
   const far = game.ball.y < COURT.NET;
-  player(ctx, v, game.players.A, COL.A, false);
+  player(ctx, v, game.players.A, 'A', false);
   if (far) ball(ctx, v, game.ball);
   net(ctx, v);
   if (!far) ball(ctx, v, game.ball);
-  player(ctx, v, game.players.P, COL.P, true);
+  player(ctx, v, game.players.P, 'P', true);
 
   // HUD
   const local2 = game.mode === 'local2';
