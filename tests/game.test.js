@@ -179,3 +179,14 @@ test('a click swings the arm even with no ball around (any phase)', () => {
     assert.ok(g.players.P.swing > 0.2, control);
   }
 });
+test('a shot chip hits at once in every control mode', () => {
+  for (const control of ['A', 'B', 'C']) {
+    const g = createGame({ mode: 'ai', level: 'tb', control, seed: 4 });
+    g.phase = 'rally'; g.lastHitter = 'A'; g.rallyHits = 2; g.bounces = 1;
+    Object.assign(g.ball, { x: 3, y: 12.5, z: 0.6, vx: 0, vy: 1, vz: 0 });
+    Object.assign(g.players.P, { x: 3, y: 12.8 });
+    const inp = { ...idle(), shot: 'bong', tap: true, click: control === 'C' ? { left: true } : null };
+    g.step(1 / 120, inputs(inp));
+    assert.equal(g.lastHitter, 'P', control);
+  }
+});

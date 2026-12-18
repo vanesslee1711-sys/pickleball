@@ -35,10 +35,10 @@ canvas.addEventListener('pointerdown', (e) => {
   if (!input) return;
   canvas.setPointerCapture(e.pointerId);
   if (fx.paused) { fx.paused = false; return; }
-  // a press on a shot chip next to the player picks that shot (no move, no swing)
+  // a press on a shot chip around the player picks that shot and hits with it
   const r = canvas.getBoundingClientRect();
   const chip = game && chipAt(chipLayout(view, game), e.clientX - r.left, e.clientY - r.top);
-  if (chip) { canvas.releasePointerCapture(e.pointerId); input.setShot(chip.side, chip.kind); return; }
+  if (chip) { canvas.releasePointerCapture(e.pointerId); input.pressChip(chip.side, chip.kind, chip.x + chip.w / 2 < view.W / 2); return; }
   input.onDown(ptr(e));
 });
 canvas.addEventListener('pointermove', (e) => input?.onMove(ptr(e)));

@@ -126,6 +126,14 @@ function kitchenVolley(game, side, reach) {
   return true;
 }
 
+/** Hit (or miss) right now with the selected shot. Returns true if the rally ended. */
+function tapHit(game, side) {
+  if (kitchenVolley(game, side, REACH_SWIPE)) return true;
+  if (canHit(hitArgs(game, side, REACH_SWIPE))) humanHit(game, side, autoAim(game, side));
+  else { float(game, 'Hụt!', side); game.players[side].swing = 0.25; }
+  return false;
+}
+
 function stepSide(game, side, inp, dt) {
   const p = game.players[side];
   if (!isHuman(game, side)) {
@@ -141,12 +149,8 @@ function stepSide(game, side, inp, dt) {
   const k = moveFactor(p.stamina);
   if (game.control === 'A') {
     if (inp.move && game.phase !== 'serve') { p.x += inp.move.dx * 1.4 * k; p.y += inp.move.dy * 1.4 * k; clampToHalf(p, side); }
-    // no auto-hit: a tap/click hits when the ball is in reach
-    if (game.phase === 'rally' && inp.tap) {
-      if (kitchenVolley(game, side, REACH_SWIPE)) return;
-      if (canHit(hitArgs(game, side, REACH_SWIPE))) humanHit(game, side, autoAim(game, side));
-      else { float(game, 'Hụt!', side); p.swing = 0.25; }
-    }
+    // no auto-hit: a tap/click (or a shot chip) hits when the ball is in reach
+    if (game.phase === 'rally' && inp.tap && tapHit(game, side)) return;
   } else if (game.control === 'C') {
     if (game.phase !== 'serve') moveToward(p, moveTarget(side, game.ball, game), 4.3 * k, dt);
     const c = inp.click;
@@ -161,6 +165,7 @@ function stepSide(game, side, inp, dt) {
     }
   } else {
     if (game.phase !== 'serve') moveToward(p, moveTarget(side, game.ball, game), 4.3 * k, dt);
+    if (game.phase === 'rally' && inp.tap && tapHit(game, side)) return; // a shot chip
     const sw = inp.swipe;
     if (game.phase === 'rally' && sw && sw.dy < -25) {
       if (kitchenVolley(game, side, REACH_SWIPE)) return;

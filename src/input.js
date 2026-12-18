@@ -39,6 +39,12 @@ export function createInput({ mode, control, metresPerPx, canvasH }) {
     },
     onCancel(e) { pointers.delete(e.pointerId); },
     setShot(side, kind) { acc[side].shot = kind; },
+    /** A press on a shot chip: pick that shot and hit with it at once. */
+    pressChip(side, kind, left) {
+      acc[side].shot = kind;
+      if (cfg.control === 'C') acc[side].click = { left };
+      acc[side].tap = true; // serves in the serve phase; hits in controls A and B
+    },
     take() { const out = acc; acc = { P: empty(), A: empty() }; return out; },
   };
 }

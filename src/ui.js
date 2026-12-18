@@ -23,6 +23,7 @@ const fs = createFullscreen({ tg: window.Telegram?.WebApp?.initData ? window.Tel
 $('fsBtn').hidden = !fs.supported;
 document.querySelectorAll('[data-fs-only]').forEach((e) => { e.hidden = !fs.supported; });
 
+const CHIP_TIP = ' Bấm vào nút kiểu đánh quanh nhân vật để đánh luôn bằng kiểu đó (nút nhấp nháy xanh là gợi ý).';
 const HINT = { A: 'Kéo ngón tay (hoặc chuột) để chạy. Nhấp hoặc chạm nhanh khi bóng vào vòng tròn để đánh, không nhấp thì không đánh.', B: 'Nhân vật tự chạy. Vuốt lên khi bóng tới gần: hướng vuốt là hướng bóng, vuốt dài là đánh mạnh.',
   C: 'Nhân vật tự chạy. Nhấp chuột (hoặc chạm) khi bóng vào vòng tròn để đánh: nhấp nửa trái đánh sang trái, nửa phải đánh sang phải. Nhấp sớm hay trễ là hụt.' };
 
@@ -51,7 +52,7 @@ document.addEventListener('keydown', (e) => { if (KEYS[e.key]) getInput()?.setSh
 function renderSettings() {
   document.querySelectorAll('[data-control]').forEach((b) => b.classList.toggle('on', b.dataset.control === settings.control));
   document.querySelectorAll('[data-sound]').forEach((b) => b.classList.toggle('on', (b.dataset.sound === '1') === settings.sound));
-  $('ctlHint').textContent = HINT[settings.control];
+  $('ctlHint').textContent = HINT[settings.control] + CHIP_TIP;
   document.querySelectorAll('[data-fs]').forEach((b) => b.classList.toggle('on', (b.dataset.fs === '1') === !!settings.fullscreen));
   renderPower();
 }

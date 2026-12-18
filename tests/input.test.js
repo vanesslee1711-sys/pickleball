@@ -67,3 +67,9 @@ test('control A: a press is not a click', () => {
   inp.onDown({ ...ev(1, 100, 700), xFraction: 0.25 });
   assert.equal(inp.take().P.click, null);
 });
+test('pressChip picks the shot and hits', () => {
+  const i = createInput({ mode: 'ai', control: 'C', metresPerPx: 0.01, canvasH: 800 });
+  i.pressChip('P', 'manh', true);
+  const o = i.take().P;
+  assert.equal(o.shot, 'manh'); assert.equal(o.tap, true); assert.deepEqual(o.click, { left: true });
+});
