@@ -15,7 +15,9 @@ export function createInput({ mode, control, metresPerPx, canvasH }) {
 
   return {
     configure(next) { cfg = { ...cfg, ...next }; },
-    onDown(e) { pointers.set(e.pointerId, { side: sideFor(e), sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, travel: 0 }); },
+    onDown(e) {
+      pointers.set(e.pointerId, { side: sideFor(e), sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, travel: 0 });
+    },
     onMove(e) {
       const p = pointers.get(e.pointerId);
       if (!p) return;

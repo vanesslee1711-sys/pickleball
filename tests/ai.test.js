@@ -39,3 +39,8 @@ test('AI aims away from the opponent half', () => {
     if (s) assert.ok(s.tx < 3.05, `tx ${s.tx}`);
   }
 });
+test('before the bounce, auto-move waits behind the kitchen line for a deep ball', () => {
+  const ball = { x: 3, y: 3, z: 1.5, vx: 0, vy: 9, vz: 1 }; // flying deep into P's half
+  const t = moveTarget('P', ball, { phase: 'rally', bounces: 0 });
+  assert.ok(t.y > 6.705 + 2.13, `target y ${t.y}`);
+});

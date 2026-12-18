@@ -10,6 +10,9 @@ header { width: 100%; max-width: 520px; display: flex; align-items: center; just
 .score { display: flex; align-items: center; gap: 8px; font-weight: 800; }
 .score span { font-size: 26px; background: var(--card); border-radius: 12px; padding: 0 12px; min-width: 48px; text-align: center; }
 .score .p { color: #ff8a6b; } .score .a { color: #a99cff; }
+.score span { position: relative; }
+.score span.srv { box-shadow: 0 0 0 2px #f5e03b; }
+.score span.srv::after { content: ''; position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border-radius: 50%; background: #f5e03b; }
 .score small { font-size: 14px; opacity: .8; }
 button { font: inherit; font-weight: 700; color: var(--ink); background: var(--card); border: 0; border-radius: 14px; min-height: 44px; padding: 6px 14px; cursor: pointer; touch-action: manipulation; }
 button:focus-visible { outline: 3px solid var(--acc); }
@@ -34,7 +37,19 @@ header .mid { display: flex; gap: 6px; }
 .label { margin: 8px 0 0; font-weight: 700; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: min(320px, 100%); background: var(--card); padding: 5px; border-radius: 16px; }
 .seg button { background: transparent; font-size: 15px; }
+.seg3 { grid-template-columns: repeat(3, 1fr); }
+.seg3 button { font-size: 13px; }
+.seg5 { grid-template-columns: repeat(5, 1fr); gap: 3px; padding: 4px; }
+.seg5 button { font-size: 12.5px; padding-left: 2px; padding-right: 2px; }
 .seg button.on { background: var(--blue); color: #fff; }
+#chon { justify-content: flex-start; }
+.pick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: min(360px, 100%); }
+.pick3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pick button { display: flex; flex-direction: column; align-items: center; padding: 4px 2px 6px; border-radius: 14px; font-size: 14px; line-height: 1.1; border: 2px solid transparent; }
+.pick button canvas { position: static; width: 100%; height: 96px; touch-action: auto; }
+.pick3 button canvas { height: 120px; }
+.pick button small { font-weight: 500; opacity: .75; font-size: 11px; margin-top: 2px; }
+.pick button.on { border-color: var(--acc); background: #24513a; }
 @media (max-height: 420px) {
   .screen { gap: 8px; padding: 12px; }
   .screen h1 { font-size: 30px; }

@@ -1,27 +1,29 @@
 import { COURT, clamp, other } from './court.js';
 import { makeRng, rand } from './rng.js';
 import { stepBall, aimShot } from './physics.js';
-import { createMatch, awardPoint, judgeBounce, netFault, serveSetup, serveTarget, canHit } from './rules.js';
-import { SHOTS, planShot, spend, regen, moveFactor } from './shots.js';
+import { createMatch, awardPoint, judgeBounce, netFault, serveSetup, serveTarget, serviceBox, canHit } from './rules.js';
+import { SHOTS, planShot, spend, regen, moveFactor, clampPower, DEFAULT_POWER } from './shots.js';
 import { LEVELS, ladderLevel, LADDER_STAGES, moveTarget, aiShot } from './ai.js';
 
-const REACH_AUTO = 1.05, REACH_SWIPE = 1.5, REACH_AI = 1.0;
+const REACH_AUTO = 1.05, REACH_AI = 1.0;
 const POINT_PAUSE = 1.5, AI_SERVE_DELAY = 1.1;
 
-export function createGame({ mode = 'ai', level = 'tb', stage = 1, control = 'A', seed = Date.now() } = {}) {
+export function createGame({ mode = 'ai', level = 'tb', stage = 1, power = DEFAULT_POWER, seed = Date.now() } = {}) {
   const ladder = mode === 'ladder';
   const ai = ladder ? ladderLevel(stage) : LEVELS[level];
   const game = {
     ai, levelName: ai.name, stage: ladder ? Math.max(1, Math.min(LADDER_STAGES, stage)) : null, target: ladder ? 7 : 11,
-    mode, level, control: mode === 'local2' ? 'A' : control, rng: makeRng(seed),
+    mode, level, control: 'A', rng: makeRng(seed), // one control scheme: drag to run, auto-hit
     phase: 'serve', match: createMatch(ladder ? 7 : 11),
     ball: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 },
     players: { P: newPlayer(), A: newPlayer() },
     lastHitter: null, bounces: 0, rallyHits: 0, best: 0, timer: 0, msg: '',
     hard: false, aiReply: undefined, events: [],
   };
+  game.players.P.power = game.players.A.power = clampPower(power);
   setupServe(game);
   game.step = (dt, inputs) => step(game, dt, inputs);
+  game.setPower = (n) => { game.players.P.power = game.players.A.power = clampPower(n); };
   return game;
 }
 function ladderEndMsg(stage, winner) {
@@ -42,7 +44,7 @@ function setupServe(game) {
   Object.assign(game.players.A, s.A, { swing: 0 });
   Object.assign(game.ball, s.ball, { vx: 0, vy: 0, vz: 0 });
   game.phase = 'serve'; game.lastHitter = null; game.bounces = 0; game.rallyHits = 0;
-  game.hard = false; game.aiReply = undefined;
+  game.hard = false; game.aiReply = undefined; game.serveBox = serviceBox(game.match);
   const server = game.match.server;
   game.timer = isHuman(game, server) ? 0 : AI_SERVE_DELAY;
   game.msg = isHuman(game, server)
@@ -78,8 +80,8 @@ function launch(game, side, tx, ty, speed, minT, hard) {
 /** A human hit: apply the selected shot kind and stamina. */
 function humanHit(game, side, aim) {
   const p = game.players[side], kind = p.shot;
-  const plan = planShot(kind, p, aim, p.stamina, game.rng, side);
-  p.stamina = spend(p.stamina, kind);
+  const plan = planShot(kind, p, aim, p.stamina, game.rng, side, p.power);
+  p.stamina = spend(p.stamina, kind, p.power);
   if (plan.tired) float(game, 'Mệt quá!', side);
   else if (kind !== 'bt') float(game, SHOTS[kind].name + '!', side);
   p.shot = 'bt';
@@ -95,10 +97,11 @@ function autoAim(game, side) {
 
 function endPoint(game, result) {
   if (game.phase !== 'rally') return;
-  awardPoint(game.match, result.winner);
+  const scored = awardPoint(game.match, result.winner);
   game.best = Math.max(game.best, game.rallyHits);
   game.phase = 'point'; game.timer = POINT_PAUSE;
-  game.msg = `Điểm cho ${label(game, result.winner)} · ${result.reason}`;
+  game.msg = scored ? `Điểm cho ${label(game, result.winner)} · ${result.reason}`
+    : `Đổi giao, ${label(game, result.winner)} giao · ${result.reason}`;
   game.events.push({ type: 'point', side: result.winner, reason: result.reason });
 }
 
@@ -129,34 +132,28 @@ function stepSide(game, side, inp, dt) {
   }
   if (inp.shot && SHOTS[inp.shot]) p.shot = inp.shot;
   const k = moveFactor(p.stamina);
-  if (game.control === 'A') {
-    if (inp.move && game.phase !== 'serve') { p.x += inp.move.dx * 1.4 * k; p.y += inp.move.dy * 1.4 * k; clampToHalf(p, side); }
-    if (game.phase === 'rally' && canHit(hitArgs(game, side, REACH_AUTO))) humanHit(game, side, autoAim(game, side));
-  } else {
-    if (game.phase !== 'serve') moveToward(p, moveTarget(side, game.ball, game), 4.3 * k, dt);
-    const sw = inp.swipe;
-    if (game.phase === 'rally' && sw && sw.dy < -25) {
-      if (canHit(hitArgs(game, side, REACH_SWIPE))) {
-        const depth = 1.3 + clamp(sw.power, 0.3, 1.35) * 4.9;
-        const ty = side === 'P' ? COURT.NET - depth : COURT.NET + depth;
-        const tx = game.ball.x + (sw.dx / -sw.dy) * Math.abs(game.ball.y - ty);
-        humanHit(game, side, { tx, ty, speed: 7 + clamp(sw.power, 0.3, 1.35) * 6 });
-      } else float(game, 'Hụt!', side);
-    }
-  }
+  // you drag to run; hitting is automatic with the shot picked on the chips around the player
+  if (inp.move && game.phase !== 'serve') { p.x += inp.move.dx * 1.4 * k; p.y += inp.move.dy * 1.4 * k; clampToHalf(p, side); }
+  // canHit refuses volleys from the kitchen: the player waits for the bounce there
+  if (game.phase === 'rally' && canHit(hitArgs(game, side, REACH_AUTO))) humanHit(game, side, autoAim(game, side));
   p.stamina = regen(p.stamina, dt, game.phase === 'rally');
 }
 
 export function step(game, dt, inputs) {
   const inP = inputs.P, inA = game.mode === 'local2' ? inputs.A : { move: null, swipe: null, tap: false, shot: null };
   for (const s of ['P', 'A']) game.players[s].swing = Math.max(0, game.players[s].swing - dt);
+  // every click / tap / swipe swings the paddle, ball or no ball
+  if (game.phase !== 'end') for (const s of ['P', 'A']) {
+    const inp = s === 'P' ? inP : inA;
+    if (isHuman(game, s) && (inp.tap || inp.swipe)) game.players[s].swing = 0.25;
+  }
 
   if (game.phase === 'end') { if (inP.tap || inA.tap) newMatch(game); return; }
 
   if (game.phase === 'serve') {
     const server = game.match.server, inp = server === 'P' ? inP : inA;
     if (isHuman(game, server)) {
-      if (inp.tap || (game.control === 'B' && inp.swipe)) {
+      if (inp.tap) {
         if (inp.shot && SHOTS[inp.shot]) game.players[server].shot = inp.shot;
         const t = serveTarget(game.match, game.rng);
         launch(game, server, t.tx, t.ty, t.speed, 0.45, false);
@@ -191,7 +188,8 @@ export function step(game, dt, inputs) {
   if (r.net) { game.events.push({ type: 'net' }); endPoint(game, netFault(game.lastHitter)); return; }
   if (r.bounced) {
     game.events.push({ type: 'bounce' });
-    const verdict = judgeBounce({ x: game.ball.x, y: game.ball.y, lastHitter: game.lastHitter, bounces: game.bounces });
+    const serveBox = game.rallyHits === 0 ? game.serveBox : null;
+    const verdict = judgeBounce({ x: game.ball.x, y: game.ball.y, lastHitter: game.lastHitter, bounces: game.bounces, serveBox });
     game.bounces++;
     if (verdict) { endPoint(game, verdict); return; }
   }
