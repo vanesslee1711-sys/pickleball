@@ -4,8 +4,9 @@ import { stepBall, aimShot } from './physics.js';
 import { createMatch, awardPoint, judgeBounce, netFault, serveSetup, serveTarget, serviceBox, canHit } from './rules.js';
 import { SHOTS, planShot, spend, regen, moveFactor, clampPower, DEFAULT_POWER } from './shots.js';
 import { LEVELS, ladderLevel, LADDER_STAGES, moveTarget, aiShot } from './ai.js';
+import { predictSpot, handOf, qualityOf } from './controls.js';
 
-const REACH_AUTO = 1.05, REACH_AI = 1.0;
+const REACH_HUMAN = 1.15, REACH_AI = 1.0, RUN = 5.2;
 const POINT_PAUSE = 1.5, AI_SERVE_DELAY = 1.1;
 
 export function createGame({ mode = 'ai', level = 'tb', stage = 1, power = DEFAULT_POWER, seed = Date.now() } = {}) {
@@ -13,7 +14,7 @@ export function createGame({ mode = 'ai', level = 'tb', stage = 1, power = DEFAU
   const ai = ladder ? ladderLevel(stage) : LEVELS[level];
   const game = {
     ai, levelName: ai.name, stage: ladder ? Math.max(1, Math.min(LADDER_STAGES, stage)) : null, target: ladder ? 7 : 11,
-    mode, level, control: 'A', rng: makeRng(seed), // one control scheme: drag to run, auto-hit
+    mode, level, rng: makeRng(seed), clock: 0, spot: null, // joystick to run, buttons to pick the shot
     phase: 'serve', match: createMatch(ladder ? 7 : 11),
     ball: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 },
     players: { P: newPlayer(), A: newPlayer() },
@@ -30,7 +31,7 @@ function ladderEndMsg(stage, winner) {
   if (winner !== 'P') return `Máy thắng! Thử lại bậc ${stage}`;
   return stage >= LADDER_STAGES ? `Bạn đã chinh phục cả ${LADDER_STAGES} bậc!` : `Bạn thắng! Lên bậc ${stage + 1}`;
 }
-const newPlayer = () => ({ x: 3.05, y: 12, stamina: 100, shot: 'bt', swing: 0 });
+const newPlayer = () => ({ x: 3.05, y: 12, stamina: 100, shot: 'bt', swing: 0, queued: null, aim: null, locked: false, lastD: Infinity, auto: false });
 const isHuman = (game, side) => side === 'P' || game.mode === 'local2';
 
 function label(game, side) {
@@ -40,11 +41,10 @@ function label(game, side) {
 
 function setupServe(game) {
   const s = serveSetup(game.match);
-  Object.assign(game.players.P, s.P, { swing: 0 });
-  Object.assign(game.players.A, s.A, { swing: 0 });
+  for (const side of ['P', 'A']) Object.assign(game.players[side], s[side], { swing: 0, queued: null, aim: null, locked: false, lastD: Infinity, auto: false });
   Object.assign(game.ball, s.ball, { vx: 0, vy: 0, vz: 0 });
   game.phase = 'serve'; game.lastHitter = null; game.bounces = 0; game.rallyHits = 0;
-  game.hard = false; game.aiReply = undefined; game.serveBox = serviceBox(game.match);
+  game.hard = false; game.aiReply = undefined; game.serveBox = serviceBox(game.match); game.spot = null;
   const server = game.match.server;
   game.timer = isHuman(game, server) ? 0 : AI_SERVE_DELAY;
   game.msg = isHuman(game, server)
@@ -70,6 +70,9 @@ function launch(game, side, tx, ty, speed, minT, hard) {
   game.phase = 'rally';
   game.lastHitter = side; game.bounces = 0; game.hard = !!hard; game.aiReply = undefined;
   game.players[side].swing = 0.25;
+  // the circle on the court: where the other player should stand to meet this ball
+  const recv = other(side), sp = predictSpot(game.ball, recv);
+  game.spot = sp ? { side: recv, x: sp.x, y: sp.y, z: sp.z, at: game.clock + sp.t, dur: sp.t } : null;
   game.events.push({ type: 'hit', side });
   if (wasRally) {
     game.rallyHits++;
@@ -77,21 +80,26 @@ function launch(game, side, tx, ty, speed, minT, hard) {
   }
 }
 
-/** A human hit: apply the selected shot kind and stamina. */
-function humanHit(game, side, aim) {
-  const p = game.players[side], kind = p.shot;
-  const plan = planShot(kind, p, aim, p.stamina, game.rng, side, p.power);
+/** A human hit with the shot picked on the buttons, aimed by the drag; `dist` = body-to-ball at contact. */
+function humanHit(game, side, dist) {
+  const p = game.players[side], kind = p.queued || p.shot, q = qualityOf(dist, REACH_HUMAN);
+  const hand = handOf(side, p, game.ball);
+  const plan = planShot(kind, p, aimFor(game, side, p.aim), p.stamina, game.rng, side, p.power, q);
   p.stamina = spend(p.stamina, kind, p.power);
   if (plan.tired) float(game, 'Mệt quá!', side);
-  else if (kind !== 'bt') float(game, SHOTS[kind].name + '!', side);
-  p.shot = 'bt';
+  else float(game, `${hand} · ${SHOTS[kind].name} ${Math.round(q * 100)}%`, side);
+  game.events.push({ type: 'quality', side, kind, hand, q });
+  p.shot = 'bt'; p.queued = null; p.aim = null; p.locked = false; p.lastD = Infinity;
   launch(game, side, plan.tx, plan.ty, plan.speed, plan.minT, plan.hard);
 }
 
-function autoAim(game, side) {
-  const opp = game.players[other(side)], left = opp.x > 3.05, r = game.rng;
-  const tx = left ? rand(r, 0.5, 2.4) : rand(r, 3.7, 5.6);
-  const d = rand(r, 0.6, 4.2);
+/** Target from the drag on the button (screen direction = court direction); no drag = away from the opponent. */
+export function aimFor(game, side, aim) {
+  const opp = game.players[other(side)], r = game.rng;
+  let tx, d = rand(r, 0.6, 4.2);
+  if (aim && Math.abs(aim.x) > 0.15) tx = clamp(3.05 + aim.x * 2.75, 0.35, COURT.W - 0.35);
+  else tx = opp.x > 3.05 ? rand(r, 0.5, 2.4) : rand(r, 3.7, 5.6);
+  if (aim && Math.abs(aim.y) > 0.15) d = clamp(2.4 - (side === 'P' ? -aim.y : aim.y) * 1.9, 0.5, 4.4);
   return { tx, ty: side === 'P' ? d : COURT.L - d, speed: rand(r, 9, 12) };
 }
 
@@ -130,22 +138,42 @@ function stepSide(game, side, inp, dt) {
     }
     return;
   }
-  if (inp.shot && SHOTS[inp.shot]) p.shot = inp.shot;
-  const k = moveFactor(p.stamina);
-  // you drag to run; hitting is automatic with the shot picked on the chips around the player
-  if (inp.move && game.phase !== 'serve') { p.x += inp.move.dx * 1.4 * k; p.y += inp.move.dy * 1.4 * k; clampToHalf(p, side); }
+  // a shot button picks the shot; holding and dragging aims; letting go locks the direction
+  if (inp.press && SHOTS[inp.press]) { p.queued = p.shot = inp.press; p.aim = inp.aim || { x: 0, y: 0 }; p.locked = false; }
+  if (inp.aim && p.queued && !p.locked) p.aim = inp.aim;
+  if (inp.release && p.queued) p.locked = true;
+  const speed = RUN * moveFactor(p.stamina), sp = game.spot;
+  p.auto = false;
+  if (inp.joy) { p.x += inp.joy.x * speed * dt; p.y += inp.joy.y * speed * dt; }
+  else if (p.queued && sp && sp.side === side && game.lastHitter !== side) { moveToward(p, sp, speed, dt); p.auto = true; } // "Vào vị trí"
+  clampToHalf(p, side);
+  // the hit happens when the ball is closest to the body (or very close), only with a shot picked;
   // canHit refuses volleys from the kitchen: the player waits for the bounce there
-  if (game.phase === 'rally' && canHit(hitArgs(game, side, REACH_AUTO))) humanHit(game, side, autoAim(game, side));
+  if (game.phase === 'rally' && canHit(hitArgs(game, side, REACH_HUMAN))) {
+    const d = Math.hypot(game.ball.x - p.x, game.ball.y - p.y);
+    if (p.queued && (d < 0.32 || d > p.lastD)) humanHit(game, side, Math.min(d, p.lastD));
+    else p.lastD = d;
+  } else p.lastD = Infinity;
   p.stamina = regen(p.stamina, dt, game.phase === 'rally');
 }
 
+const IDLE = { joy: null, press: null, aim: null, release: false, tap: false };
+/** Accepts the input shape from input.js; `shot` (a key pick) counts as a press. */
+function norm(i) {
+  if (!i) return IDLE;
+  const o = { ...IDLE, ...i };
+  if (!o.press && i.shot) { o.press = i.shot; o.release = true; }
+  return o;
+}
+
 export function step(game, dt, inputs) {
-  const inP = inputs.P, inA = game.mode === 'local2' ? inputs.A : { move: null, swipe: null, tap: false, shot: null };
+  const inP = norm(inputs.P), inA = game.mode === 'local2' ? norm(inputs.A) : norm(null);
+  game.clock += dt;
   for (const s of ['P', 'A']) game.players[s].swing = Math.max(0, game.players[s].swing - dt);
-  // every click / tap / swipe swings the paddle, ball or no ball
+  // a press swings the paddle when no ball is on its way (the real swing comes with the hit)
   if (game.phase !== 'end') for (const s of ['P', 'A']) {
     const inp = s === 'P' ? inP : inA;
-    if (isHuman(game, s) && (inp.tap || inp.swipe)) game.players[s].swing = 0.25;
+    if (isHuman(game, s) && (inp.tap || inp.press) && !(game.phase === 'rally' && game.spot?.side === s)) game.players[s].swing = 0.25;
   }
 
   if (game.phase === 'end') { if (inP.tap || inA.tap) newMatch(game); return; }
@@ -154,7 +182,6 @@ export function step(game, dt, inputs) {
     const server = game.match.server, inp = server === 'P' ? inP : inA;
     if (isHuman(game, server)) {
       if (inp.tap) {
-        if (inp.shot && SHOTS[inp.shot]) game.players[server].shot = inp.shot;
         const t = serveTarget(game.match, game.rng);
         launch(game, server, t.tx, t.ty, t.speed, 0.45, false);
       }
@@ -164,7 +191,6 @@ export function step(game, dt, inputs) {
     }
     for (const s of ['P', 'A']) if (isHuman(game, s)) {
       const inp2 = s === 'P' ? inP : inA, p = game.players[s];
-      if (inp2.shot && SHOTS[inp2.shot]) p.shot = inp2.shot;
       p.stamina = regen(p.stamina, dt, false);
     }
     return;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame } from '../src/game.js';
+import { createGame, aimFor } from '../src/game.js';
 import { idle, inputs, playMatch } from './helpers.js';
 import { serviceBox } from '../src/rules.js';
 
@@ -45,13 +45,13 @@ test('stamina stays within 0..100', () => {
   run(g, 60, (gg) => {
     const p = gg.players.P;
     assert.ok(p.stamina >= 0 && p.stamina <= 100, `stamina ${p.stamina}`);
-    return inputs({ move: { dx: (gg.ball.x - p.x) * 0.1, dy: (Math.max(gg.ball.y, 7.2) - p.y) * 0.1 }, swipe: null, tap: true, shot: kinds[k++ % 4] });
+    return inputs({ ...idle(), joy: { x: Math.sign(gg.ball.x - p.x), y: 0 }, tap: true, press: kinds[k++ % 4] });
   });
 });
 test('inputs.A ignored in ai mode', () => {
   const g = createGame({ mode: 'ai', level: 'tb', control: 'A', seed: 1 });
   const x0 = g.players.A.x;
-  g.step(1 / 120, inputs(idle(), { move: { dx: 2, dy: 0 }, swipe: null, tap: true, shot: null }));
+  g.step(1 / 120, inputs(idle(), { ...idle(), joy: { x: 1, y: 0 }, tap: true }));
   assert.equal(g.players.A.x, x0);
   assert.equal(g.phase, 'serve');
 });
@@ -60,7 +60,7 @@ test('selected shot reverts to normal after a hit', () => {
   g.phase = 'rally'; g.lastHitter = 'A'; g.rallyHits = 2; g.bounces = 1;
   Object.assign(g.ball, { x: 3, y: 12.5, z: 0.6, vx: 0, vy: 1, vz: 0 });
   Object.assign(g.players.P, { x: 3, y: 12.8 });
-  g.step(1 / 120, inputs({ ...idle(), shot: 'manh', tap: true, chip: true }));
+  g.step(1 / 120, inputs({ ...idle(), press: 'manh' }));
   assert.equal(g.lastHitter, 'P');
   assert.equal(g.players.P.shot, 'bt');
   assert.equal(g.players.P.stamina > 74 && g.players.P.stamina < 76, true);
@@ -94,14 +94,12 @@ test('hit power setting: stored on players, changeable mid-game, drains more sta
 });
 
 test('a click swings the arm even with no ball around (any phase)', () => {
-  for (const control of ['A', 'B', 'C']) {
-    const g = createGame({ mode: 'ai', level: 'tb', control, seed: 3 });
-    g.phase = 'point'; g.timer = 1;
-    g.step(1 / 120, inputs({ ...idle(), tap: true, click: { left: true } }));
-    assert.ok(g.players.P.swing > 0.2, control);
-  }
+  const g = createGame({ mode: 'ai', level: 'tb', seed: 3 });
+  g.phase = 'point'; g.timer = 1;
+  g.step(1 / 120, inputs({ ...idle(), press: 'bt' }));
+  assert.ok(g.players.P.swing > 0.2);
 });
-test('drag to run, the hit is automatic; no auto-volley from the kitchen', () => {
+test('a picked shot hits when the ball is closest; no volley from the kitchen; no pick, no hit', () => {
   const setup = (y, bounces) => {
     const g = createGame({ mode: 'ai', level: 'tb', seed: 4 });
     g.match.server = 'A';
@@ -110,19 +108,41 @@ test('drag to run, the hit is automatic; no auto-volley from the kitchen', () =>
     Object.assign(g.players.P, { x: 3, y });
     return g;
   };
-  const g1 = setup(11, 1); g1.step(1 / 120, inputs());
-  assert.equal(g1.lastHitter, 'P', 'auto-hit');
-  const g2 = setup(7.4, 0); g2.step(1 / 120, inputs());
+  const press = () => inputs({ ...idle(), press: 'bt' });
+  const g1 = setup(11, 1); g1.step(1 / 120, press());
+  assert.equal(g1.lastHitter, 'P', 'hit');
+  const g0 = setup(11, 1); for (let k = 0; k < 30; k++) g0.step(1 / 120, inputs());
+  assert.notEqual(g0.lastHitter, 'P', 'no button pressed: no hit');
+  const g2 = setup(7.4, 0); g2.step(1 / 120, press());
   assert.equal(g2.lastHitter, 'A', 'waits for the bounce in the kitchen');
   assert.equal(g2.phase, 'rally');
-  const g3 = setup(7.4, 1); g3.step(1 / 120, inputs());
+  const g3 = setup(7.4, 1); g3.step(1 / 120, press());
   assert.equal(g3.lastHitter, 'P', 'after the bounce, hitting from the kitchen is fine');
 });
-test('a shot chosen mid-rally is used by the next auto-hit', () => {
-  const g = createGame({ mode: 'ai', level: 'tb', seed: 4 });
-  g.phase = 'rally'; g.lastHitter = 'A'; g.rallyHits = 3; g.bounces = 1;
-  Object.assign(g.ball, { x: 3, y: 11.2, z: 0.8, vx: 0, vy: 0.5, vz: 0 });
-  Object.assign(g.players.P, { x: 3, y: 11 });
-  g.step(1 / 120, inputs({ ...idle(), shot: 'bong' }));
-  assert.ok(g.events.some((e) => e.type === 'float' && e.text === 'Bổng!'));
+test('a shot pressed early: the player runs into the circle and hits with that shot', () => {
+  const g = createGame({ mode: 'ai', level: 'tb', seed: 5 });
+  g.step(1 / 120, inputs({ ...idle(), tap: true })); // I serve, the computer returns
+  for (let t = 0; t < 3 && g.lastHitter !== 'A'; t += 1 / 120) { g.step(1 / 120, inputs()); g.events.length = 0; }
+  assert.equal(g.lastHitter, 'A');
+  assert.equal(g.spot?.side, 'P', 'a circle for my ball');
+  g.step(1 / 120, inputs({ ...idle(), press: 'bong', release: true }));
+  let quality = null;
+  for (let t = 0; t < 4 && g.lastHitter === 'A'; t += 1 / 120) {
+    g.step(1 / 120, inputs());
+    for (const e of g.events) if (e.type === 'quality') quality = e;
+    g.events.length = 0;
+  }
+  assert.equal(g.lastHitter, 'P');
+  assert.equal(quality.kind, 'bong');
+  assert.ok(quality.q > 0.6, `quality ${quality.q}`);
+});
+test('the joystick moves the player; dragging on the button aims left/right', () => {
+  const g = createGame({ mode: 'ai', level: 'tb', seed: 6 });
+  g.phase = 'rally'; g.lastHitter = 'P';
+  const x0 = g.players.P.x;
+  for (let k = 0; k < 60; k++) g.step(1 / 120, inputs({ ...idle(), joy: { x: 1, y: 0 } }));
+  assert.ok(g.players.P.x - x0 > 2, `ran ${g.players.P.x - x0}`);
+  const left = aimFor(g, 'P', { x: -1, y: 0 }), right = aimFor(g, 'P', { x: 1, y: 0 });
+  assert.ok(left.tx < 1 && right.tx > 5);
+  assert.ok(aimFor(g, 'P', { x: 0, y: -1 }).ty < 1, 'drag up = deep');
 });

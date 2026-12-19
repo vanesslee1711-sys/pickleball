@@ -1,6 +1,7 @@
 import { createGame } from './game.js';
 import { createInput } from './input.js';
-import { fitView, draw, chipLayout, chipAt } from './render.js';
+import { fitView, draw } from './render.js';
+import { controlsLayout, controlsPad } from './controls.js';
 
 const canvas = document.getElementById('c'), wrap = document.getElementById('wrap'), ctx = canvas.getContext('2d');
 const debug = new URLSearchParams(location.search).has('debug');
@@ -11,15 +12,17 @@ function resize() {
   const dpr = window.devicePixelRatio || 1, w = wrap.clientWidth, h = wrap.clientHeight;
   canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  view = fitView(w, h);
-  input?.configure({ metresPerPx: 1 / view.scale, canvasH: h });
+  const pad = game ? controlsPad(w, h, game.mode) : { top: 0, bot: 0 };
+  view = fitView(w, h, pad.top, pad.bot);
+  if (game) input?.configure({ layout: controlsLayout(w, h, game.mode), W: w, H: h });
 }
 const ro = new ResizeObserver(resize);
 ro.observe(wrap);
 
 export function startGame(opts) {
   game = createGame({ ...opts, seed: Date.now() });
-  input = createInput({ mode: game.mode, control: game.control, metresPerPx: 1 / view.scale, canvasH: view.H });
+  resize();
+  input = createInput({ mode: game.mode, layout: controlsLayout(view.W, view.H, game.mode), W: view.W, H: view.H });
   fx.floats = []; fx.paused = false;
   if (debug) window.__game = game;
   return game;
@@ -29,15 +32,11 @@ export const getGame = () => game;
 export const fxState = fx;
 export const hooks = { onEvents: null };
 
-const ptr = (e) => { const r = canvas.getBoundingClientRect(); return { pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY, yFraction: (e.clientY - r.top) / r.height, xFraction: (e.clientX - r.left) / r.width }; };
+const ptr = (e) => { const r = canvas.getBoundingClientRect(); return { pointerId: e.pointerId, x: e.clientX - r.left, y: e.clientY - r.top }; };
 canvas.addEventListener('pointerdown', (e) => {
   if (!input) return;
   canvas.setPointerCapture(e.pointerId);
   if (fx.paused) { fx.paused = false; return; }
-  // a press on a shot chip around the player only changes the shot kind (hitting is automatic)
-  const r = canvas.getBoundingClientRect();
-  const chip = game && chipAt(chipLayout(view, game), e.clientX - r.left, e.clientY - r.top);
-  if (chip) { canvas.releasePointerCapture(e.pointerId); input.setShot(chip.side, chip.kind); return; }
   input.onDown(ptr(e));
 });
 canvas.addEventListener('pointermove', (e) => input?.onMove(ptr(e)));
@@ -54,7 +53,7 @@ function frame(t) {
     let first = true;
     while (dt > 1e-6) {
       const d = Math.min(dt, 1 / 120);
-      game.step(d, first ? inputs : { P: { move: null, swipe: null, tap: false, shot: null }, A: { move: null, swipe: null, tap: false, shot: null } });
+      game.step(d, first ? inputs : { P: { ...inputs.P, press: null, release: false, tap: false }, A: { ...inputs.A, press: null, release: false, tap: false } });
       first = false; dt -= d;
     }
     for (const ev of game.events) if (ev.type === 'float') fx.floats.push({ text: ev.text, x: ev.x, y: ev.y, t: 1.1 });
@@ -65,7 +64,7 @@ function frame(t) {
   const step = Math.min(0.05, 1 / 60);
   for (const f of fx.floats) { f.t -= step; f.y -= step * 0.8; }
   fx.floats = fx.floats.filter((f) => f.t > 0);
-  if (game && !document.hidden) draw(ctx, game, view, fx);
+  if (game && !document.hidden) { fx.ctl = input.visual(); draw(ctx, game, view, fx); }
   requestAnimationFrame(frame);
 }
 resize();
