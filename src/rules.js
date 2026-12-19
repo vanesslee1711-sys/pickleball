@@ -85,9 +85,10 @@ export function serveTarget(match, rng) {
  * (rallyHits 1) must bounce first. No volleys while standing in the kitchen,
  * unless `kitchenOk` (used to detect a kitchen-volley fault instead).
  */
-export function canHit({ side, pos, ball, lastHitter, bounces, rallyHits, reach, kitchenOk = false }) {
+/** `zMax`: highest ball the player can reach (an overhead smash reaches higher than a normal swing). */
+export function canHit({ side, pos, ball, lastHitter, bounces, rallyHits, reach, kitchenOk = false, zMax = 2.0 }) {
   if (sideOf(ball.y) !== side || lastHitter === side) return false;
   if (bounces === 0 && rallyHits < 2) return false;
   if (bounces === 0 && !kitchenOk && inKitchen(pos)) return false;
-  return ball.z < 2.0 && Math.hypot(ball.x - pos.x, ball.y - pos.y) < reach;
+  return ball.z < zMax && Math.hypot(ball.x - pos.x, ball.y - pos.y) < reach;
 }

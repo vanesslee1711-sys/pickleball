@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { createGame, aimFor } from '../src/game.js';
 import { idle, inputs, playMatch } from './helpers.js';
 import { serviceBox } from '../src/rules.js';
+import { aimShot } from '../src/physics.js';
+import { predictAirSpot, predictSpot } from '../src/controls.js';
 
 const run = (g, seconds, inp = () => inputs()) => { for (let t = 0; t < seconds; t += 1 / 120) { g.step(1 / 120, inp(g)); g.events.length = 0; } };
 
@@ -165,4 +167,50 @@ test('the joystick moves the player; dragging on the button aims left/right', ()
   const left = aimFor(g, 'P', { x: -1, y: 0 }), right = aimFor(g, 'P', { x: 1, y: 0 });
   assert.ok(left.tx < 1 && right.tx > 5);
   assert.ok(aimFor(g, 'P', { x: 0, y: -1 }).ty < 1, 'drag up = deep');
+});
+
+test('wrong hand: a forehand swing at a ball on the backhand side misses (and the other way round)', () => {
+  const setup = (hand, bx) => {
+    const g = createGame({ mode: 'ai', level: 'tb', seed: 4 });
+    g.phase = 'rally'; g.lastHitter = 'A'; g.rallyHits = 3; g.bounces = 1;
+    Object.assign(g.ball, { x: bx, y: 11.2, z: 0.7, vx: 0, vy: 0.5, vz: 0 });
+    Object.assign(g.players.P, { x: 3, y: 11.2, hand });
+    return g;
+  };
+  const press = () => inputs({ ...idle(), press: 'drive' });
+  const a = setup('fh', 2.5); a.step(1 / 120, press()); // ball on the left, forehand picked
+  assert.equal(a.lastHitter, 'A', 'missed');
+  assert.equal(a.players.P.whiffAt, 3);
+  a.step(1 / 120, press()); assert.equal(a.lastHitter, 'A', 'no second try on the same ball');
+  const b = setup('bh', 3.5); b.step(1 / 120, press());
+  assert.equal(b.lastHitter, 'A', 'backhand picked, ball on the right: missed');
+  const c = setup('bh', 2.5); c.step(1 / 120, press());
+  assert.equal(c.lastHitter, 'P', 'backhand on the backhand side: hit');
+  assert.equal(c.players.P.stroke.backhand, true);
+});
+
+test('a lob can be smashed out of the air from outside the kitchen with Drive', () => {
+  const g = createGame({ mode: 'ai', level: 'tb', seed: 7 });
+  g.phase = 'rally'; g.lastHitter = 'P'; g.rallyHits = 3; g.bounces = 0;
+  Object.assign(g.ball, { x: 3, y: 3, z: 0.6, vx: 0, vy: 0, vz: 0 });
+  Object.assign(g.players.P, { x: 3, y: 9.6 });
+  // the computer lobs toward the middle of my half
+  aimShot(g.ball, 3, 11.8, 6, 2.0, 1.5);
+  g.lastHitter = 'A';
+  g.spotAir = (() => { const s = predictAirSpot(g.ball, 'P'); return s && { side: 'P', ...s, at: g.clock + s.t, dur: s.t, air: true }; })();
+  g.spotGround = g.spot = (() => { const s = predictSpot(g.ball, 'P'); return { side: 'P', ...s, at: g.clock + s.t, dur: s.t }; })();
+  assert.ok(g.spotAir, 'an air spot for a lob');
+  g.step(1 / 120, inputs({ ...idle(), press: 'drive', release: true }));
+  assert.equal(g.spot.air, true, 'Drive goes for the smash');
+  let hit = null;
+  for (let t = 0; t < 4 && g.lastHitter === 'A' && g.phase === 'rally'; t += 1 / 120) {
+    const z = g.ball.z, bounces = g.bounces;
+    g.step(1 / 120, inputs());
+    if (g.lastHitter === 'P') hit = { z, bounces };
+    g.events.length = 0;
+  }
+  assert.ok(hit, 'smashed');
+  assert.equal(hit.bounces, 0, 'in the air');
+  assert.ok(hit.z > 1.4, `overhead at ${hit.z}`);
+  assert.equal(g.players.P.stroke.style, 'smash');
 });

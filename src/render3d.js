@@ -4,7 +4,8 @@
 // three.js as X = x - 3.05, Y = z, Z = y - NET (near side is +Z, toward the camera).
 import * as T from './vendor/three.js';
 import { COURT } from './court.js';
-import { aimPreview, standFor } from './controls.js';
+import { aimPreview, standFor, smashStand } from './controls.js';
+import { volleyBanned } from './render.js';
 import { stepBall } from './physics.js';
 import { createPerson, loadModels } from './person3d.js';
 
@@ -235,6 +236,8 @@ export function createRenderer3D(canvas) {
   fill.rotation.x = -Math.PI / 2; scene.add(fill);
   const aim = new T.Mesh(new T.RingGeometry(0.2, 0.28, 32), new T.MeshBasicMaterial({ color: '#7dffb0', transparent: true, depthWrite: false }));
   aim.rotation.x = -Math.PI / 2; scene.add(aim);
+  const airRing = new T.Mesh(new T.RingGeometry(0.4, 0.5, 40), new T.MeshBasicMaterial({ color: '#ffb26b', transparent: true, opacity: 0.8, depthWrite: false }));
+  airRing.rotation.x = -Math.PI / 2; scene.add(airRing); // a high ball: where it can be smashed out of the air
   const kitchenGlow = [0, 1].map(() => { const m = groundRect(0, 0, COURT.W, COURT.KITCHEN, new T.MeshBasicMaterial({ color: '#ffd640', transparent: true, opacity: 0.28, depthWrite: false }), 0.02); scene.add(m); return m; });
 
   let world = null, themeId = null, W = 1, H = 1, camX = 0;
@@ -344,15 +347,19 @@ export function createRenderer3D(canvas) {
       // the circle to run into and the aim marker
       const sp = game.spot, p = game.players.P;
       const show = game.phase === 'rally' && sp && sp.side === 'P' && game.lastHitter !== 'P';
+      const air = game.spotAir, airShow = !!(show && air && air.side === 'P' && !sp.air && game.bounces === 0);
+      airRing.visible = airShow;
+      if (airShow) { const a = smashStand('P', air); airRing.position.copy(V(a.x, a.y, 0.027)); airRing.material.opacity = 0.45 + 0.45 * (0.5 + 0.5 * Math.sin(performance.now() / 160)); }
       ring.visible = fill.visible = !!show; aim.visible = !!(show && p.queued);
       if (show) {
-        const st = sp.z > 1.3 ? sp : standFor('P', sp, p.hand); // stand so the ball comes to the chosen hand
+        const st = sp.air ? smashStand('P', sp) : sp.z > 1.3 ? sp : standFor('P', sp, p.hand); // stand so the ball comes to the chosen hand
         const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160), inside = Math.hypot(p.x - st.x, p.y - st.y) < 0.5;
         ring.position.copy(V(st.x, st.y, 0.026)); fill.position.copy(V(st.x, st.y, 0.024));
         ring.material.opacity = inside ? 1 : 0.55 + 0.45 * pulse; fill.material.opacity = inside ? 0.35 : 0.15;
+        ring.material.color.set(sp.air ? '#ffb26b' : '#7dffb0'); fill.material.color.set(sp.air ? '#ffb26b' : '#62efa0');
         if (p.queued) { const t = aimPreview(game, 'P', p.aim, p.queued); aim.position.copy(V(t.x, t.y, 0.028)); aim.material.color.set(p.locked ? '#ffffff' : '#7dffb0'); }
       }
-      const inK = (pl) => Math.abs(pl.y - COURT.NET) <= COURT.KITCHEN;
+      const inK = (pl) => volleyBanned(game, pl === game.players.P ? 'P' : 'A'); // yellow only while a volley there would be a fault
       kitchenGlow[0].visible = inK(game.players.P); kitchenGlow[0].position.copy(V(CX, COURT.NET + COURT.KITCHEN / 2, 0.02));
       kitchenGlow[1].visible = inK(game.players.A); kitchenGlow[1].position.copy(V(CX, COURT.NET - COURT.KITCHEN / 2, 0.02));
       flightPath(game);

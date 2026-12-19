@@ -84,6 +84,38 @@ export function predictSpot(ball, side) {
   return null;
 }
 
+/** Highest contact for an overhead smash (arm and paddle fully up), and the lowest that still counts as overhead. */
+export const SMASH_TOP = 2.6, SMASH_LOW = 1.5;
+/**
+ * Where `side` can smash a high ball out of the air before it bounces (a lob or a pop-up):
+ * the point where it comes down through about 2.3 m over `side`'s half, outside the kitchen
+ * (no volleys inside it). Null when the ball never gets that high or comes down in the kitchen.
+ */
+export function predictAirSpot(ball, side) {
+  const b = { ...ball }, dt = 1 / 120;
+  let t = 0, peak = b.z;
+  for (let i = 0; i < 600; i++) {
+    const r = stepBall(b, dt); t += dt; peak = Math.max(peak, b.z);
+    if (r.net || r.bounced) return null;
+    const mine = side === 'P' ? b.y > COURT.NET : b.y < COURT.NET;
+    if (mine && b.vz < 0 && b.z <= 2.3 && peak > 2.5) {
+      if (Math.abs(b.y - COURT.NET) <= COURT.KITCHEN + 0.2 || b.x < -1 || b.x > COURT.W + 1) return null;
+      if (side === 'P' ? b.y > 15 : b.y < -1.6) return null;
+      return { x: b.x, y: b.y, z: b.z, t, air: true };
+    }
+  }
+  return null;
+}
+/** For a smash, stand a little behind and left of the ball so it meets the paddle above the right shoulder, in front. */
+export const smashStand = (side, spot) => {
+  const s = side === 'P' ? 1 : -1;
+  return { x: spot.x - s * 0.2, y: spot.y + s * 0.3 };
+};
+export const smashContact = (side, player) => {
+  const s = side === 'P' ? 1 : -1;
+  return { x: player.x + s * 0.2, y: player.y - s * 0.3 };
+};
+
 /** "Thuận tay" (forehand) when the ball is on the player's racket side. P faces up (+x is right), A faces down. */
 export const handOf = (side, player, ball) => ((side === 'P' ? ball.x >= player.x : ball.x <= player.x) ? 'Thuận tay' : 'Trái tay');
 

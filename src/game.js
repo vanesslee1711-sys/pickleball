@@ -4,7 +4,7 @@ import { stepBall, aimShot } from './physics.js';
 import { createMatch, awardPoint, judgeBounce, netFault, serveSetup, serveTarget, serviceBox, canHit } from './rules.js';
 import { SHOTS, HANDS, SMASH_Z, planShot, spend, regen, moveFactor, clampPower, DEFAULT_POWER } from './shots.js';
 import { LEVELS, ladderLevel, LADDER_STAGES, moveTarget, aiShot } from './ai.js';
-import { predictSpot, handOf, qualityOf, standFor, contactPoint } from './controls.js';
+import { predictSpot, predictAirSpot, handOf, qualityOf, standFor, contactPoint, smashStand, smashContact, SMASH_TOP } from './controls.js';
 
 const REACH_HUMAN = 1.15, REACH_AI = 1.0, RUN = 5.2;
 const POINT_PAUSE = 1.5, AI_SERVE_DELAY = 1.1;
@@ -31,7 +31,7 @@ function ladderEndMsg(stage, winner) {
   if (winner !== 'P') return `Máy thắng! Thử lại bậc ${stage}`;
   return stage >= LADDER_STAGES ? `Bạn đã chinh phục cả ${LADDER_STAGES} bậc!` : `Bạn thắng! Lên bậc ${stage + 1}`;
 }
-const newPlayer = () => ({ x: 3.05, y: 12, stamina: 100, shot: 'drive', hand: 'fh', swing: 0, queued: null, aim: null, locked: false, lastD: Infinity, auto: false });
+const newPlayer = () => ({ x: 3.05, y: 12, stamina: 100, shot: 'drive', hand: 'fh', swing: 0, queued: null, aim: null, locked: false, lastD: Infinity, auto: false, whiffAt: -1 });
 const isHuman = (game, side) => side === 'P' || game.mode === 'local2';
 
 function label(game, side) {
@@ -41,10 +41,10 @@ function label(game, side) {
 
 function setupServe(game) {
   const s = serveSetup(game.match);
-  for (const side of ['P', 'A']) Object.assign(game.players[side], s[side], { swing: 0, queued: null, aim: null, locked: false, lastD: Infinity, auto: false });
+  for (const side of ['P', 'A']) Object.assign(game.players[side], s[side], { swing: 0, queued: null, aim: null, locked: false, lastD: Infinity, auto: false, whiffAt: -1 });
   Object.assign(game.ball, s.ball, { vx: 0, vy: 0, vz: 0 });
   game.phase = 'serve'; game.lastHitter = null; game.bounces = 0; game.rallyHits = 0;
-  game.hard = false; game.aiReply = undefined; game.serveBox = serviceBox(game.match); game.spot = null;
+  game.hard = false; game.aiReply = undefined; game.serveBox = serviceBox(game.match); game.spot = game.spotGround = game.spotAir = null;
   const server = game.match.server;
   game.timer = isHuman(game, server) ? 0 : AI_SERVE_DELAY;
   game.msg = isHuman(game, server)
@@ -80,7 +80,10 @@ function launch(game, side, tx, ty, speed, minT, hard, o = {}) {
   hitter.stroke = { style, backhand, kind, at: game.clock };
   // the circle on the court: where the other player should stand to meet this ball
   const recv = other(side), sp = predictSpot(game.ball, recv);
-  game.spot = sp ? { side: recv, x: sp.x, y: sp.y, z: sp.z, at: game.clock + sp.t, dur: sp.t } : null;
+  game.spot = game.spotGround = sp ? { side: recv, x: sp.x, y: sp.y, z: sp.z, at: game.clock + sp.t, dur: sp.t } : null;
+  // a high ball can also be smashed out of the air (not the return or third shot: they must bounce)
+  const air = wasRally && game.rallyHits >= 1 ? predictAirSpot(game.ball, recv) : null;
+  game.spotAir = air ? { side: recv, x: air.x, y: air.y, z: air.z, at: game.clock + air.t, dur: air.t, air: true } : null;
   game.events.push({ type: 'hit', side });
   if (wasRally) {
     game.rallyHits++;
@@ -129,6 +132,23 @@ function humanHit(game, side, dist) {
   game.events.push({ type: 'quality', side, kind, hand, q });
   p.queued = null; p.aim = null; p.locked = false; p.lastD = Infinity;
   launch(game, side, plan.tx, plan.ty, plan.speed, plan.minT, plan.hard, { kind, spin: plan.spin, clear: plan.clear, hand: p.hand });
+}
+
+/** Real players can't hit a ball on the backhand side with a forehand swing (or the other way round); overheads are fine. */
+export function wrongHand(side, p, ball) {
+  if (ball.z > SMASH_Z) return false;
+  const dx = (side === 'P' ? 1 : -1) * (ball.x - p.x); // + = forehand side
+  return p.hand === 'bh' ? dx > 0.12 : dx < -0.12;
+}
+
+/** Swung with the wrong hand: the paddle misses and the ball goes by. */
+function whiff(game, side) {
+  const p = game.players[side], kind = p.queued, bh = p.hand === 'bh';
+  p.swing = 0.32; p.backhand = bh;
+  p.stroke = { style: strokeStyle(kind, game.ball.z, Math.abs(p.y - COURT.NET), 10, game.bounces === 0), backhand: bh, kind, at: game.clock };
+  p.queued = null; p.aim = null; p.locked = false; p.lastD = Infinity; p.whiffAt = game.rallyHits;
+  float(game, bh ? 'Trượt! Bóng bên thuận tay' : 'Trượt! Bóng bên trái tay', side);
+  game.events.push({ type: 'whiff', side });
 }
 
 /** Target from the drag on the button (screen direction = court direction); no drag = away from the opponent. */
@@ -180,21 +200,30 @@ function stepSide(game, side, inp, dt) {
   if (inp.press && SHOTS[inp.press]) { p.queued = p.shot = inp.press; p.aim = inp.aim || { x: 0, y: 0 }; p.locked = false; }
   if (inp.aim && p.queued && !p.locked) p.aim = inp.aim;
   if (inp.release && p.queued) p.locked = true;
+  // Drive/Flick on a high ball goes for the smash in the air; other shots let it bounce
+  if (game.spotAir?.side === side && game.bounces === 0 && game.lastHitter !== side) {
+    const smash = p.queued === 'drive' || p.queued === 'flick';
+    game.spot = smash ? game.spotAir : game.spotGround;
+  } else if (game.spot?.air && game.bounces > 0) game.spot = game.spotGround; // too late: it bounced
   const speed = RUN * moveFactor(p.stamina), sp = game.spot;
   p.auto = false;
   if (inp.joy) { p.x += inp.joy.x * speed * dt; p.y += inp.joy.y * speed * dt; }
-  else if (p.queued && sp && sp.side === side && game.lastHitter !== side) { moveToward(p, standFor(side, sp, p.hand), speed, dt); p.auto = true; } // "Vào vị trí": ball to the chosen hand
+  else if (p.queued && sp && sp.side === side && game.lastHitter !== side) { moveToward(p, sp.air ? smashStand(side, sp) : standFor(side, sp, p.hand), speed, dt); p.auto = true; } // "Vào vị trí": ball to the chosen hand
   clampToHalf(p, side);
   // the hit happens when the ball is closest to the body (or very close), only with a shot picked;
   // canHit refuses volleys from the kitchen: the player waits for the bounce there
-  if (game.phase === 'rally' && canHit(hitArgs(game, side, REACH_HUMAN))) {
+  const overhead = game.spot?.air && game.spot.side === side && game.bounces === 0;
+  if (game.phase === 'rally' && canHit({ ...hitArgs(game, side, REACH_HUMAN), zMax: overhead ? SMASH_TOP : 2.0 })) {
     // a high ball is taken overhead in front of the body, otherwise at the side of the chosen hand
-    const c = game.ball.z > SMASH_Z ? p : contactPoint(side, p, p.hand);
+    const c = game.ball.z > SMASH_Z ? smashContact(side, p) : contactPoint(side, p, p.hand);
     const d = Math.hypot(game.ball.x - c.x, game.ball.y - c.y);
     // swing when the ball is closest to the paddle; while still running into position, keep running
     // until the ball is level with the body, so a sideways run doesn't fire the swing early
     const level = (side === 'P' ? 1 : -1) * (game.ball.y - p.y) >= -0.05; // ball level with the body: last chance
-    if (p.queued && (d < 0.18 || level || (d > p.lastD && !p.auto))) humanHit(game, side, Math.min(d, p.lastD));
+    if (p.queued && p.whiffAt !== game.rallyHits && (d < 0.18 || level || (d > p.lastD && !p.auto))) {
+      if (wrongHand(side, p, game.ball)) whiff(game, side);
+      else humanHit(game, side, Math.min(d, p.lastD));
+    }
     else p.lastD = d;
   } else p.lastD = Infinity;
   p.stamina = regen(p.stamina, dt, game.phase === 'rally');

@@ -1,7 +1,9 @@
 import { COURT } from './court.js';
 import { inKitchen } from './rules.js';
+/** A player in their kitchen with a ball still in the air coming to them: a volley there would be a fault. */
+export const volleyBanned = (game, side) => inKitchen(game.players[side]) && game.phase === 'rally' && game.lastHitter !== side && game.bounces === 0;
 import { suggestShot } from './coach.js';
-import { controlsLayout, aimPreview, standFor } from './controls.js';
+import { controlsLayout, aimPreview, standFor, smashStand } from './controls.js';
 import { drawPerson, charById, LOOKS, withOutfit } from './people.js';
 
 const WORLD = { x0: -1.5, y0: -1.8, w: 9.1, h: 17.0 };
@@ -65,7 +67,7 @@ function icon(ctx, kind, x, y, k) {
 function controlSet(ctx, v, game, set, side, vis, mirrorPt) {
   const p = game.players[side], sp = game.spot, mine = game.phase === 'rally' && sp?.side === side && game.lastHitter !== side;
   const hint = suggestShot(game, side)?.kind, blink = 0.5 + 0.5 * Math.sin(performance.now() / 110);
-  const high = mine && (sp.z > 0.95 || (game.ball.z > 1.3 && (side === 'P' ? game.ball.y > COURT.NET : game.ball.y < COURT.NET)));
+  const high = mine && (sp.z > 0.95 || sp.air || (game.spotAir?.side === side && game.bounces === 0) || (game.ball.z > 1.3 && (side === 'P' ? game.ball.y > COURT.NET : game.ball.y < COURT.NET)));
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const b of set.btns) {
     const k = b.r / 30;
@@ -114,6 +116,7 @@ function controlSet(ctx, v, game, set, side, vis, mirrorPt) {
   // hint line above the buttons, like "Lob thuận tay · Thả để chốt"
   let msg = '';
   if (p.queued && game.phase === 'rally') msg = `${NAMES[p.queued]} ${p.hand === 'bh' ? 'trái tay' : 'thuận tay'} · ${p.locked ? 'Đã chốt hướng' : 'Kéo để ngắm · Thả để chốt'}`;
+  else if (mine && game.spotAir?.side === side && game.bounces === 0) msg = 'Bóng bổng! Bấm Smash để đập trên không';
   else if (mine) msg = 'Bấm nút đánh · Di chuyển vào vòng tròn';
   const top = Math.min(...set.btns.filter((b) => b.kind !== 'hand').map((b) => b.cy - b.r));
   if (msg) {
@@ -129,10 +132,17 @@ function controlSet(ctx, v, game, set, side, vis, mirrorPt) {
 function courtMarks(ctx, v, game, side) {
   const sp = game.spot, p = game.players[side];
   if (game.phase !== 'rally' || !sp || sp.side !== side || game.lastHitter === side) return;
-  const st = sp.z > 1.3 ? sp : standFor(side, sp, p.hand); // stand so the ball comes to the chosen hand
+  const st = sp.air ? smashStand(side, sp) : sp.z > 1.3 ? sp : standFor(side, sp, p.hand); // stand so the ball comes to the chosen hand
   const inside = Math.hypot(p.x - st.x, p.y - st.y) < 0.5;
   const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160);
   ctx.save();
+  const air = game.spotAir;
+  if (air && air.side === side && !sp.air && game.bounces === 0) { // a high ball: an orange circle where it can be smashed out of the air
+    const a = smashStand(side, air);
+    ctx.strokeStyle = `rgba(255, 178, 107, ${0.5 + 0.5 * pulse})`; ctx.lineWidth = 2.5; ctx.setLineDash([6, 5]);
+    groundCircle(ctx, v, a.x, a.y, 0.5); ctx.stroke(); ctx.setLineDash([]);
+  }
+  if (sp.air) { ctx.strokeStyle = '#ffb26b'; ctx.lineWidth = 3.5; groundCircle(ctx, v, st.x, st.y, 0.55); ctx.stroke(); }
   ctx.strokeStyle = inside ? '#b8ffd6' : `rgba(120, 255, 180, ${0.55 + 0.45 * pulse})`; ctx.lineWidth = inside ? 4 : 2.5;
   ctx.fillStyle = inside ? 'rgba(98, 239, 160, .28)' : 'rgba(98, 239, 160, .1)';
   groundCircle(ctx, v, st.x, st.y, 0.55); ctx.fill(); ctx.stroke();
@@ -340,8 +350,9 @@ export function draw(ctx, game, v, fx) {
   const theme = courtById(fx.court);
   const look = { P: withOutfit(fx.chars?.P ? charById(fx.chars.P) : LOOKS.P, fx.outfits?.P), A: withOutfit(fx.chars?.A ? charById(fx.chars.A) : LOOKS.A, fx.outfits?.A) };
   if (!fx.overlay) court(ctx, v, theme); // in 3D the scene is drawn by WebGL underneath; this canvas is only the overlay
-  // light up a kitchen while a player's feet are in it: no volleys from there
-  for (const side of ['P', 'A']) if (!fx.overlay && inKitchen(game.players[side])) {
+  // light up a kitchen while a player stands in it and the ball coming to them hasn't bounced yet:
+  // no volleys from there (once it has bounced, playing it from the kitchen is legal)
+  for (const side of ['P', 'A']) if (!fx.overlay && volleyBanned(game, side)) {
     const y0 = side === 'P' ? COURT.NET : COURT.NET - COURT.KITCHEN;
     ctx.fillStyle = 'rgba(255, 214, 64, 0.28)'; poly(ctx, v, rect(0, y0, COURT.W, y0 + COURT.KITCHEN)); ctx.fill();
   }
