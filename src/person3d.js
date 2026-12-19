@@ -285,14 +285,15 @@ function S(keys) {
 const FOLD = { ul: [0.45, -0.75, 0.25], ll: [0.25, -0.55, 0.6] };
 export const STROKES = {
   dink: {
-    fh: S([[-0.4, { drop: 0.25, lean: 0.2, yaw: 0.2, hip: 0.1, wide: 0.38, stagger: 0.25, ua: [0.3, -0.85, 0.3], la: [0.25, -0.75, 0.5], pd: [0.35, -0.55, 0.75], fn: [0.1, 0.35, 1] }],
+    // forehand dink as in the video: wide and low, a short pendulum from the shoulder, the free arm out to the side
+    fh: S([[-0.4, { drop: 0.25, lean: 0.2, yaw: 0.2, hip: 0.1, wide: 0.38, stagger: 0.25, ua: [0.3, -0.85, 0.3], la: [0.25, -0.75, 0.5], pd: [0.35, -0.55, 0.75], fn: [0.1, 0.35, 1], ul: [0.5, -0.82, 0.25], ll: [0.55, -0.7, 0.4] }],
       [-0.12, { yaw: 0.25, ua: [0.32, -0.9, -0.05], la: [0.28, -0.85, 0.2], pd: [0.4, -0.7, 0.45] }],
       [0, { yaw: 0.05, ua: [0.28, -0.8, 0.45], la: [0.18, -0.6, 0.8], pd: [0.3, -0.4, 0.9], fn: [0, 0.45, 1] }],
       [0.2, { drop: 0.23, yaw: 0, ua: [0.22, -0.6, 0.75], la: [0.1, -0.3, 1], pd: [0.15, -0.05, 1], fn: [0, 0.55, 0.9] }],
       [0.6, READY]]),
-    bh: S([[-0.4, { drop: 0.25, lean: 0.2, yaw: -0.25, hip: -0.1, wide: 0.38, stagger: -0.2, ua: [-0.05, -0.85, 0.45], la: [-0.3, -0.7, 0.45], pd: [-0.5, -0.5, 0.6], fn: [-0.1, 0.35, 1] }],
+    bh: S([[-0.4, { drop: 0.25, lean: 0.2, yaw: -0.25, hip: -0.1, wide: 0.38, stagger: -0.2, ua: [-0.05, -0.85, 0.45], la: [-0.3, -0.7, 0.45], pd: [-0.5, -0.5, 0.6], fn: [-0.1, 0.35, 1], ul: [-0.1, -0.8, 0.55], ll: [-0.55, -0.45, 0.7] }],
       [-0.12, { ua: [-0.1, -0.85, 0.35], la: [-0.4, -0.75, 0.2], pd: [-0.6, -0.6, 0.35] }],
-      [0, { yaw: -0.05, ua: [0.1, -0.8, 0.55], la: [-0.05, -0.6, 0.8], pd: [-0.2, -0.4, 0.9], fn: [0, 0.45, 1] }],
+      [0, { yaw: -0.05, ua: [0.1, -0.8, 0.55], la: [-0.05, -0.6, 0.8], pd: [-0.2, -0.4, 0.9], fn: [0, 0.45, 1], ul: [0.4, -0.85, -0.1], ll: [0.35, -0.85, -0.2] }],
       [0.2, { drop: 0.23, yaw: 0.05, ua: [0.18, -0.6, 0.75], la: [0.05, -0.3, 1], pd: [0, -0.05, 1], fn: [0, 0.55, 0.9] }],
       [0.6, READY]]),
   },
@@ -379,11 +380,13 @@ export const STROKES = {
   },
   // overhead: turn sideways, paddle up behind the head, free hand points at the ball, swing up and through
   smash: {
-    fh: S([[-0.55, { drop: 0.06, lean: -0.1, yaw: 0.9, hip: 0.7, wide: 0.31, stagger: 0.45, ua: [0.85, 0.25, -0.25], la: [0.05, 0.95, -0.15], pd: [0, -0.6, -0.8], fn: [0.9, 0.1, 0.2], ul: [-0.1, 0.85, 0.5], ll: [0, 0.95, 0.3] }],
-      [-0.1, { ua: [0.8, 0.35, -0.2], pd: [0.1, -0.9, -0.4] }],
-      [0, { lean: 0.1, yaw: 0.2, hip: -0.1, ua: [0.25, 0.95, 0.25], la: [0.1, 0.95, 0.35], pd: [0.05, 0.85, 0.55], fn: [0, 0.25, 1], ul: [0.35, -0.3, 0.85], ll: [0.2, -0.5, 0.8] }],
-      [0.12, { lean: 0.3, ua: [-0.05, 0.3, 0.95], la: [-0.15, -0.1, 1], pd: [-0.15, -0.5, 0.85] }],
-      [0.3, { drop: 0.15, lean: 0.4, yaw: -0.65, hip: -0.5, ua: [-0.35, -0.55, 0.6], la: [-0.5, -0.75, 0.3], pd: [-0.4, -0.9, -0.1], fn: [-0.4, 0, -0.9], ...FOLD }],
+    // jump smash from the video: load, take off, scissor kick, hit at the top, land and fold across the body
+    fh: S([[-0.55, { drop: 0.12, lean: -0.1, yaw: 0.9, hip: 0.7, wide: 0.31, stagger: 0.45, ua: [0.85, 0.25, -0.25], la: [0.05, 0.95, -0.15], pd: [0, -0.6, -0.8], fn: [0.9, 0.1, 0.2], ul: [-0.1, 0.85, 0.5], ll: [0, 0.95, 0.3] }],
+      [-0.28, { drop: 0.2, jump: 0 }],
+      [-0.1, { drop: 0.02, jump: 0.2, wide: 0.2, stagger: 0.6, ua: [0.8, 0.35, -0.2], pd: [0.1, -0.9, -0.4] }],
+      [0, { drop: 0, jump: 0.26, lean: 0.1, yaw: 0.2, hip: -0.1, stagger: 0.5, ua: [0.25, 0.95, 0.25], la: [0.1, 0.95, 0.35], pd: [0.05, 0.85, 0.55], fn: [0, 0.25, 1], ul: [0.35, -0.3, 0.85], ll: [0.2, -0.5, 0.8] }],
+      [0.12, { jump: 0.14, lean: 0.3, ua: [-0.05, 0.3, 0.95], la: [-0.15, -0.1, 1], pd: [-0.15, -0.5, 0.85] }],
+      [0.3, { jump: 0, drop: 0.18, wide: 0.31, lean: 0.4, yaw: -0.65, hip: -0.5, stagger: 0.3, ua: [-0.35, -0.55, 0.6], la: [-0.5, -0.75, 0.3], pd: [-0.4, -0.9, -0.1], fn: [-0.4, 0, -0.9], ...FOLD }],
       [0.75, READY_BACK]]),
   },
   // underhand serve: contact below the waist, paddle tip below the wrist, low to high, step in
@@ -469,11 +472,13 @@ export function strokePose(p, side, game, out) {
   return strokeOrBase(p, side, game, base, sk, tau, keysOf, out);
 }
 const _react = blank(), _from = blank();
+/** A smash jumps only for a ball well over the head. */
+const jumpFor = (z) => Math.max(0, Math.min(1, ((z ?? 2.2) - 1.75) / 0.5));
 function strokeOrBase(p, side, game, base, sk, tau, keysOf, out) {
   const clock = game.clock || 0, rally = game.phase === 'rally', fromNet = Math.abs(p.y - COURT.NET);
   if (sk && tau >= 0) {
     const keys = keysOf(sk.style, sk.backhand), end = keys[keys.length - 1].t;
-    if (tau < end) { sample(keys, tau, out); out.lock = tau < end * 0.6 ? 1 : 0; return out; }
+    if (tau < end) { sample(keys, tau, out); out.lock = tau < end * 0.6 ? 1 : 0; out.jump *= jumpFor(sk.z); return out; }
     if (tau < end + 0.4) { sample(keys, end, _key); return lerpPose(_key, base, smooth((tau - end) / 0.4), out); }
   }
   const sp = game.spot, human = game.mode === 'local2' || side === 'P';
@@ -485,7 +490,7 @@ function strokeOrBase(p, side, game, base, sk, tau, keysOf, out) {
     const first = keys[0].t;
     sample(keys, Math.min(-0.02, -tc), _key);
     lerpPose(base, _key, smooth((-first + 0.35 - tc) / 0.35), out);
-    out.lock = 1;
+    out.lock = 1; out.jump *= jumpFor(sp.z);
     return out;
   }
   if (game.phase === 'serve' && game.match?.server === side) return sample(STROKES.serve.fh, -0.3, out);

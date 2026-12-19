@@ -77,7 +77,7 @@ function launch(game, side, tx, ty, speed, minT, hard, o = {}) {
   const style = wasRally ? strokeStyle(kind, z0, Math.abs(hitter.y - COURT.NET), speed, volley) : 'serve';
   const backhand = style === 'smash' || style === 'serve' ? false : hand ? hand === 'bh' : useBackhand(style, side, hitter, game.ball);
   hitter.swing = 0.32; hitter.backhand = backhand;
-  hitter.stroke = { style, backhand, kind, at: game.clock };
+  hitter.stroke = { style, backhand, kind, at: game.clock, z: game.ball.z };
   // the circle on the court: where the other player should stand to meet this ball
   const recv = other(side), sp = predictSpot(game.ball, recv);
   game.spot = game.spotGround = sp ? { side: recv, x: sp.x, y: sp.y, z: sp.z, at: game.clock + sp.t, dur: sp.t } : null;
