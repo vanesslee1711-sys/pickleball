@@ -367,9 +367,10 @@ export function draw(ctx, game, v, fx) {
 
   for (const f of fx.floats) {
     let [x, y] = v.proj(f.x, f.y, v.cam ? 2.1 : 0);
-    x = Math.max(90, Math.min(v.W - 90, x)); // keep the text on screen
     ctx.globalAlpha = Math.min(1, f.t * 2);
-    ctx.font = `800 ${Math.round(Math.max(16, v.scale * 0.42))}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `800 ${v.scale ? Math.round(Math.max(16, v.scale * 0.42)) : 19}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const half = Math.min(v.W / 2 - 6, ctx.measureText(f.text).width / 2 + 8);
+    x = Math.max(half, Math.min(v.W - half, x)); // keep the whole text on screen
     ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillText(f.text, x + 1, y + 2);
     ctx.fillStyle = '#fff'; ctx.fillText(f.text, x, y);
     ctx.globalAlpha = 1;
