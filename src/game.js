@@ -69,7 +69,8 @@ function launch(game, side, tx, ty, speed, minT, hard) {
   const wasRally = game.phase === 'rally';
   game.phase = 'rally';
   game.lastHitter = side; game.bounces = 0; game.hard = !!hard; game.aiReply = undefined;
-  game.players[side].swing = 0.25;
+  const hitter = game.players[side];
+  hitter.swing = 0.32; hitter.backhand = handOf(side, hitter, game.ball) === 'Trái tay';
   // the circle on the court: where the other player should stand to meet this ball
   const recv = other(side), sp = predictSpot(game.ball, recv);
   game.spot = sp ? { side: recv, x: sp.x, y: sp.y, z: sp.z, at: game.clock + sp.t, dur: sp.t } : null;
@@ -173,7 +174,7 @@ export function step(game, dt, inputs) {
   // a press swings the paddle when no ball is on its way (the real swing comes with the hit)
   if (game.phase !== 'end') for (const s of ['P', 'A']) {
     const inp = s === 'P' ? inP : inA;
-    if (isHuman(game, s) && (inp.tap || inp.press) && !(game.phase === 'rally' && game.spot?.side === s)) game.players[s].swing = 0.25;
+    if (isHuman(game, s) && (inp.tap || inp.press) && !(game.phase === 'rally' && game.spot?.side === s)) { game.players[s].swing = 0.32; game.players[s].backhand = false; }
   }
 
   if (game.phase === 'end') { if (inP.tap || inA.tap) newMatch(game); return; }
