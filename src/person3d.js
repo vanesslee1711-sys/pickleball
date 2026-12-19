@@ -418,7 +418,8 @@ export function strokePose(p, side, game, out) {
   if (rally && sp && sp.side === side && game.lastHitter !== side && (!human || p.queued)) {
     const tc = sp.at - clock;
     const style = strokeStyleOf(p.queued || null, sp.z, fromNet, 10, false);
-    const keys = keysOf(style, useBackhandOf(style, side, p, sp));
+    const bh = style === 'smash' ? false : human ? p.hand === 'bh' : useBackhandOf(style, side, p, sp);
+    const keys = keysOf(style, bh);
     const first = keys[0].t;
     sample(keys, Math.min(-0.02, -tc), _key);
     lerpPose(base, _key, smooth((-first + 0.35 - tc) / 0.35), out);

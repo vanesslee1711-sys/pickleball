@@ -67,7 +67,7 @@ function frame(t) {
     let first = true;
     while (dt > 1e-6) {
       const d = Math.min(dt, 1 / 120);
-      game.step(d, first ? inputs : { P: { ...inputs.P, press: null, release: false, tap: false }, A: { ...inputs.A, press: null, release: false, tap: false } });
+      game.step(d, first ? inputs : { P: { ...inputs.P, press: null, release: false, tap: false, hand: false }, A: { ...inputs.A, press: null, release: false, tap: false, hand: false } });
       first = false; dt -= d;
     }
     for (const ev of game.events) if (ev.type === 'float') fx.floats.push({ text: ev.text, x: ev.x, y: ev.y, t: 1.1 });

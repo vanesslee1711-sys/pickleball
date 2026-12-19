@@ -1,7 +1,7 @@
 import { COURT } from './court.js';
 import { inKitchen } from './rules.js';
 import { suggestShot } from './coach.js';
-import { controlsLayout, aimPreview } from './controls.js';
+import { controlsLayout, aimPreview, standFor } from './controls.js';
 import { drawPerson, charById, LOOKS, withOutfit } from './people.js';
 
 const WORLD = { x0: -1.5, y0: -1.8, w: 9.1, h: 17.0 };
@@ -47,13 +47,15 @@ function groundCircle(ctx, v, x, y, r) {
   ctx.closePath();
 }
 
-const NAMES = { bt: 'Đánh', tha: 'Thả nhẹ', bong: 'Bổng', manh: 'Đập mạnh' };
+const NAMES = { drive: 'Drive', dink: 'Dink', drop: 'Drop', lob: 'Lob', flick: 'Flick' };
 
 function icon(ctx, kind, x, y, k) {
   ctx.save(); ctx.translate(x, y); ctx.lineWidth = 2.2 * k; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.beginPath();
   if (kind === 'up') { ctx.moveTo(-6 * k, 1 * k); ctx.lineTo(0, -5 * k); ctx.lineTo(6 * k, 1 * k); ctx.moveTo(-6 * k, 6 * k); ctx.lineTo(0, 0); ctx.lineTo(6 * k, 6 * k); ctx.stroke(); }
   else if (kind === 'down') { ctx.moveTo(0, -6 * k); ctx.lineTo(0, 3 * k); ctx.moveTo(-5 * k, -1 * k); ctx.lineTo(0, 4 * k); ctx.lineTo(5 * k, -1 * k); ctx.moveTo(-6 * k, 7 * k); ctx.lineTo(6 * k, 7 * k); ctx.stroke(); }
+  else if (kind === 'drop') { ctx.moveTo(-7 * k, 5 * k); ctx.quadraticCurveTo(-2 * k, -9 * k, 5 * k, 3 * k); ctx.moveTo(1.5 * k, 3 * k); ctx.lineTo(5 * k, 3.5 * k); ctx.lineTo(5.5 * k, 0); ctx.moveTo(-8 * k, 7 * k); ctx.lineTo(8 * k, 7 * k); ctx.stroke(); }
+  else if (kind === 'hand') { ctx.moveTo(-7 * k, -2 * k); ctx.lineTo(7 * k, -2 * k); ctx.lineTo(3.5 * k, -5.5 * k); ctx.moveTo(7 * k, 3 * k); ctx.lineTo(-7 * k, 3 * k); ctx.lineTo(-3.5 * k, 6.5 * k); ctx.stroke(); }
   else if (kind === 'bolt') { ctx.moveTo(2 * k, -8 * k); ctx.lineTo(-5 * k, 1 * k); ctx.lineTo(0, 1 * k); ctx.lineTo(-2 * k, 8 * k); ctx.lineTo(5 * k, -1 * k); ctx.lineTo(0, -1 * k); ctx.closePath(); ctx.fill(); }
   else { ctx.rotate(-0.6); ctx.ellipse(0, -3 * k, 5 * k, 6.5 * k, 0, 0, 7); ctx.fill(); ctx.fillRect(-1.5 * k, 3 * k, 3 * k, 7 * k); }
   ctx.restore();
@@ -66,10 +68,22 @@ function controlSet(ctx, v, game, set, side, vis, mirrorPt) {
   const high = mine && (sp.z > 0.95 || (game.ball.z > 1.3 && (side === 'P' ? game.ball.y > COURT.NET : game.ball.y < COURT.NET)));
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const b of set.btns) {
-    const queued = p.queued === b.kind, k = b.r / 30;
-    ctx.fillStyle = queued ? '#62efa0' : b.kind === 'manh' && high ? 'rgba(160, 82, 30, .9)' : b.big && mine && !p.queued ? '#4fdc8b' : 'rgba(18, 28, 40, .74)';
+    const k = b.r / 30;
+    if (b.kind === 'hand') { // Thuận tay / Trái tay switch: stays until tapped again
+      const bh = p.hand === 'bh';
+      ctx.fillStyle = bh ? 'rgba(122, 92, 230, .88)' : 'rgba(18, 28, 40, .74)';
+      ctx.beginPath(); ctx.arc(b.cx, b.cy, b.r, 0, 7); ctx.fill();
+      ctx.strokeStyle = bh ? '#cbb9ff' : 'rgba(255,255,255,.35)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = ctx.strokeStyle = '#fff';
+      icon(ctx, 'hand', b.cx, b.cy - b.r * 0.3, k * 0.75);
+      ctx.font = `800 ${Math.round(b.r * 0.3)}px ${FONT}`;
+      ctx.fillText(bh ? 'Trái tay' : 'Thuận tay', b.cx, b.cy + b.r * 0.38, b.r * 1.75);
+      continue;
+    }
+    const queued = p.queued === b.kind, smash = (b.kind === 'drive' || b.kind === 'flick') && high;
+    ctx.fillStyle = queued ? '#62efa0' : smash ? 'rgba(160, 82, 30, .9)' : b.big && mine && !p.queued ? '#4fdc8b' : 'rgba(18, 28, 40, .74)';
     ctx.beginPath(); ctx.arc(b.cx, b.cy, b.r, 0, 7); ctx.fill();
-    ctx.strokeStyle = b.kind === 'manh' && high ? '#ffb26b' : 'rgba(255,255,255,.35)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = smash ? '#ffb26b' : 'rgba(255,255,255,.35)'; ctx.lineWidth = 2; ctx.stroke();
     if (hint === b.kind && !queued) { // suggested shot: blinking green ring
       ctx.save(); ctx.globalAlpha = 0.35 + 0.65 * blink; ctx.strokeStyle = '#7dffb0'; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(b.cx, b.cy, b.r + 4, 0, 7); ctx.stroke(); ctx.restore();
@@ -83,7 +97,7 @@ function controlSet(ctx, v, game, set, side, vis, mirrorPt) {
     ctx.fillStyle = ctx.strokeStyle = dark ? '#10241a' : '#fff';
     icon(ctx, b.icon, b.cx, b.cy - b.r * 0.28, k * (b.big ? 0.95 : 0.8));
     ctx.font = `800 ${Math.round(b.big ? b.r * 0.42 : b.r * 0.36)}px ${FONT}`;
-    ctx.fillText(b.label, b.cx, b.cy + b.r * 0.38, b.r * 1.8);
+    ctx.fillText(b.big && high ? 'Smash' : b.label, b.cx, b.cy + b.r * 0.38, b.r * 1.8);
   }
   // joystick: floating base where the thumb went down, faded at its home spot otherwise
   const j = set.joy, live = vis?.joy;
@@ -97,11 +111,11 @@ function controlSet(ctx, v, game, set, side, vis, mirrorPt) {
   ctx.fillStyle = p.auto ? '#10241a' : '#fff'; ctx.font = `700 ${Math.round(j.r * 0.24)}px ${FONT}`;
   ctx.fillText(p.auto ? 'Vào vị trí' : 'Di chuyển', bx + kx, by + ky + 1, j.r * 0.8);
   ctx.globalAlpha = 1;
-  // hint line above the buttons, like "Bổng · Thả để chốt hướng"
+  // hint line above the buttons, like "Lob thuận tay · Thả để chốt"
   let msg = '';
-  if (p.queued && game.phase === 'rally') msg = `${NAMES[p.queued]} · ${p.locked ? 'Đã chốt hướng đánh' : 'Kéo để ngắm · Thả để chốt hướng'}`;
+  if (p.queued && game.phase === 'rally') msg = `${NAMES[p.queued]} ${p.hand === 'bh' ? 'trái tay' : 'thuận tay'} · ${p.locked ? 'Đã chốt hướng' : 'Kéo để ngắm · Thả để chốt'}`;
   else if (mine) msg = 'Bấm nút đánh · Di chuyển vào vòng tròn';
-  const top = Math.min(...set.btns.map((b) => b.cy - b.r));
+  const top = Math.min(...set.btns.filter((b) => b.kind !== 'hand').map((b) => b.cy - b.r));
   if (msg) {
     ctx.font = `700 12px ${FONT}`; ctx.textAlign = 'right';
     const w = ctx.measureText(msg).width + 16, x = v.W - 8, y = top - 16;
@@ -115,14 +129,16 @@ function controlSet(ctx, v, game, set, side, vis, mirrorPt) {
 function courtMarks(ctx, v, game, side) {
   const sp = game.spot, p = game.players[side];
   if (game.phase !== 'rally' || !sp || sp.side !== side || game.lastHitter === side) return;
-  const inside = Math.hypot(p.x - sp.x, p.y - sp.y) < 0.5;
+  const st = sp.z > 1.3 ? sp : standFor(side, sp, p.hand); // stand so the ball comes to the chosen hand
+  const inside = Math.hypot(p.x - st.x, p.y - st.y) < 0.5;
   const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160);
   ctx.save();
   ctx.strokeStyle = inside ? '#b8ffd6' : `rgba(120, 255, 180, ${0.55 + 0.45 * pulse})`; ctx.lineWidth = inside ? 4 : 2.5;
   ctx.fillStyle = inside ? 'rgba(98, 239, 160, .28)' : 'rgba(98, 239, 160, .1)';
-  groundCircle(ctx, v, sp.x, sp.y, 0.55); ctx.fill(); ctx.stroke();
+  groundCircle(ctx, v, st.x, st.y, 0.55); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = 'rgba(255, 240, 120, .9)'; groundCircle(ctx, v, sp.x, sp.y, 0.09); ctx.fill(); // where the ball meets the paddle
   if (p.queued) {
-    const t = aimPreview(game, side, p.aim), [ax, ay] = toScreen(v, t.x, t.y);
+    const t = aimPreview(game, side, p.aim, p.queued), [ax, ay] = toScreen(v, t.x, t.y);
     ctx.strokeStyle = p.locked ? '#ffffff' : '#7dffb0'; ctx.lineWidth = 2;
     groundCircle(ctx, v, t.x, t.y, 0.3); ctx.stroke();
     ctx.fillStyle = p.locked ? '#ffffff' : '#7dffb0'; ctx.beginPath(); ctx.arc(ax, ay, 3, 0, 7); ctx.fill();

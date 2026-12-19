@@ -2,9 +2,9 @@ import { COURT, clamp, other } from './court.js';
 import { makeRng, rand } from './rng.js';
 import { stepBall, aimShot } from './physics.js';
 import { createMatch, awardPoint, judgeBounce, netFault, serveSetup, serveTarget, serviceBox, canHit } from './rules.js';
-import { SHOTS, planShot, spend, regen, moveFactor, clampPower, DEFAULT_POWER } from './shots.js';
+import { SHOTS, HANDS, SMASH_Z, planShot, spend, regen, moveFactor, clampPower, DEFAULT_POWER } from './shots.js';
 import { LEVELS, ladderLevel, LADDER_STAGES, moveTarget, aiShot } from './ai.js';
-import { predictSpot, handOf, qualityOf } from './controls.js';
+import { predictSpot, handOf, qualityOf, standFor, contactPoint } from './controls.js';
 
 const REACH_HUMAN = 1.15, REACH_AI = 1.0, RUN = 5.2;
 const POINT_PAUSE = 1.5, AI_SERVE_DELAY = 1.1;
@@ -31,7 +31,7 @@ function ladderEndMsg(stage, winner) {
   if (winner !== 'P') return `Máy thắng! Thử lại bậc ${stage}`;
   return stage >= LADDER_STAGES ? `Bạn đã chinh phục cả ${LADDER_STAGES} bậc!` : `Bạn thắng! Lên bậc ${stage + 1}`;
 }
-const newPlayer = () => ({ x: 3.05, y: 12, stamina: 100, shot: 'bt', swing: 0, queued: null, aim: null, locked: false, lastD: Infinity, auto: false });
+const newPlayer = () => ({ x: 3.05, y: 12, stamina: 100, shot: 'drive', hand: 'fh', swing: 0, queued: null, aim: null, locked: false, lastD: Infinity, auto: false });
 const isHuman = (game, side) => side === 'P' || game.mode === 'local2';
 
 function label(game, side) {
@@ -55,7 +55,7 @@ function setupServe(game) {
 function newMatch(game) {
   game.match = createMatch(game.target);
   game.players.P.stamina = game.players.A.stamina = 100;
-  game.players.P.shot = game.players.A.shot = 'bt';
+  game.players.P.shot = game.players.A.shot = 'drive';
   setupServe(game);
 }
 
@@ -64,17 +64,20 @@ function float(game, text, side) {
   game.events.push({ type: 'float', text, x: p.x, y: p.y + (side === 'P' ? -0.8 : 0.8) });
 }
 
-function launch(game, side, tx, ty, speed, minT, hard, kind = null) {
+/** Send the ball. `o` = { kind, spin, clear, hand } from the shot that was picked (all optional). */
+function launch(game, side, tx, ty, speed, minT, hard, o = {}) {
+  const { kind = null, spin = 0, clear = 0.25, hand = null } = o;
   const z0 = game.ball.z, volley = game.bounces === 0;
-  aimShot(game.ball, tx, ty, speed, minT);
+  aimShot(game.ball, tx, ty, speed, minT, spin, clear);
   const wasRally = game.phase === 'rally';
   game.phase = 'rally';
   game.lastHitter = side; game.bounces = 0; game.hard = !!hard; game.aiReply = undefined;
   const hitter = game.players[side];
-  hitter.swing = 0.32; hitter.backhand = handOf(side, hitter, game.ball) === 'Trái tay';
-  // how the body moves for this hit (only drawn, never changes the ball)
+  // how the body moves for this hit: the hand the player chose, or the natural one for the computer
   const style = wasRally ? strokeStyle(kind, z0, Math.abs(hitter.y - COURT.NET), speed, volley) : 'serve';
-  hitter.stroke = { style, backhand: useBackhand(style, side, hitter, game.ball), at: game.clock };
+  const backhand = style === 'smash' || style === 'serve' ? false : hand ? hand === 'bh' : useBackhand(style, side, hitter, game.ball);
+  hitter.swing = 0.32; hitter.backhand = backhand;
+  hitter.stroke = { style, backhand, kind, at: game.clock };
   // the circle on the court: where the other player should stand to meet this ball
   const recv = other(side), sp = predictSpot(game.ball, recv);
   game.spot = sp ? { side: recv, x: sp.x, y: sp.y, z: sp.z, at: game.clock + sp.t, dur: sp.t } : null;
@@ -86,30 +89,23 @@ function launch(game, side, tx, ty, speed, minT, hard, kind = null) {
 }
 
 /**
- * Body motion for a hit, the way real players choose it (drawing only, the ball is unchanged).
- * `kind` = button (bt/bong/tha/manh) or null for the computer; `z` = contact height (m);
+ * Body motion for a hit, the way real players move for each shot (drawing only).
+ * `kind` = the shot picked (drive/dink/drop/lob/flick) or null; `z` = contact height (m);
  * `fromNet` = metres from the net; `volley` = ball not bounced yet.
- *  - high ball: overhead smash (a soft button blocks it instead)
- *  - at the kitchen line: dink, flick (attack from a low ball), punch volley, block volley, lob
- *  - further back: drive, third-shot drop, lob, and volleys in the air
+ *  - a high ball: overhead smash on Drive/Flick, a soft block on Dink/Drop, Lob stays a lob
+ *  - Drive in the air at the net is a punch volley; Flick from a ball above the waist is a punch
+ *  - a Drop played from the kitchen line is really a dink
  */
 export function strokeStyle(kind, z, fromNet, speed = 10, volley = false) {
-  const atNet = fromNet < 3.1;
-  if (z > 1.35) return kind === 'tha' ? 'block' : kind === 'bong' ? 'lob' : 'smash';
-  if (kind === 'bong') return 'lob';
-  if (volley && z > 0.45) {
-    if (kind === 'tha') return 'block';
-    if (kind === 'bt' || kind === 'manh') return 'punch';
-    return speed < 8 ? 'block' : 'punch';
-  }
-  if (atNet) {
-    if (kind === 'tha') return 'dink';
-    if (kind === 'manh') return z < 1 ? 'flick' : 'punch';
-    if (kind === 'bt') return z < 0.6 ? 'dink' : 'punch';
-    return speed < 8 ? 'dink' : 'flick';
-  }
-  if (kind === 'tha') return 'drop';
-  if (kind) return 'drive';
+  const atNet = fromNet < 3.1, air = volley && z > 0.45;
+  if (z > SMASH_Z) return kind === 'dink' || kind === 'drop' ? 'block' : kind === 'lob' ? 'lob' : 'smash';
+  if (kind === 'lob') return 'lob';
+  if (kind === 'dink') return air ? 'block' : 'dink';
+  if (kind === 'drop') return air ? 'block' : atNet ? 'dink' : 'drop';
+  if (kind === 'flick') return z < 1 ? 'flick' : 'punch';
+  if (kind === 'drive') return air ? 'punch' : 'drive';
+  if (air) return speed < 8 ? 'block' : 'punch';
+  if (atNet) return speed < 8 ? 'dink' : 'flick';
   return speed < 7.5 ? 'drop' : 'drive';
 }
 
@@ -122,16 +118,17 @@ export function useBackhand(style, side, player, ball) {
 }
 
 /** A human hit with the shot picked on the buttons, aimed by the drag; `dist` = body-to-ball at contact. */
+/** A human hit with the shot picked on the buttons, on the chosen hand, aimed by the drag; `dist` = ball to the ideal contact point. */
 function humanHit(game, side, dist) {
-  const p = game.players[side], kind = p.queued || p.shot, q = qualityOf(dist, REACH_HUMAN);
-  const hand = handOf(side, p, game.ball);
-  const plan = planShot(kind, p, aimFor(game, side, p.aim), p.stamina, game.rng, side, p.power, q);
+  const p = game.players[side], kind = p.queued || p.shot, q = qualityOf(dist + 0.15, REACH_HUMAN);
+  const plan = planShot(kind, p, aimFor(game, side, p.aim), p.stamina, game.rng, side, p.power, q, game.ball.z);
+  const hand = plan.smash ? 'Đập' : HANDS[p.hand];
   p.stamina = spend(p.stamina, kind, p.power);
   if (plan.tired) float(game, 'Mệt quá!', side);
-  else float(game, `${hand} · ${SHOTS[kind].name} ${Math.round(q * 100)}%`, side);
+  else float(game, `${hand} · ${plan.smash ? 'Smash' : SHOTS[kind].name} ${Math.round(q * 100)}%`, side);
   game.events.push({ type: 'quality', side, kind, hand, q });
-  p.shot = 'bt'; p.queued = null; p.aim = null; p.locked = false; p.lastD = Infinity;
-  launch(game, side, plan.tx, plan.ty, plan.speed, plan.minT, plan.hard, kind);
+  p.queued = null; p.aim = null; p.locked = false; p.lastD = Infinity;
+  launch(game, side, plan.tx, plan.ty, plan.speed, plan.minT, plan.hard, { kind, spin: plan.spin, clear: plan.clear, hand: p.hand });
 }
 
 /** Target from the drag on the button (screen direction = court direction); no drag = away from the opponent. */
@@ -173,9 +170,9 @@ function stepSide(game, side, inp, dt) {
   if (!isHuman(game, side)) {
     moveToward(p, moveTarget(side, game.ball, game), game.ai.speed, dt);
     if (game.phase === 'rally' && canHit(hitArgs(game, side, REACH_AI))) {
-      if (game.aiReply === undefined) game.aiReply = aiShot(game.ai, game.ball, game.players[other(side)], game.hard, game.rng);
+      if (game.aiReply === undefined) game.aiReply = aiShot(game.ai, game.ball, game.players[other(side)], game.hard, game.rng, p);
       const s = game.aiReply;
-      if (s) launch(game, side, s.tx, s.ty, s.speed, 0.45, false);
+      if (s) launch(game, side, s.tx, s.ty, s.speed, s.minT ?? 0.45, s.hard, { kind: s.kind, spin: s.spin, clear: s.clear });
     }
     return;
   }
@@ -186,19 +183,21 @@ function stepSide(game, side, inp, dt) {
   const speed = RUN * moveFactor(p.stamina), sp = game.spot;
   p.auto = false;
   if (inp.joy) { p.x += inp.joy.x * speed * dt; p.y += inp.joy.y * speed * dt; }
-  else if (p.queued && sp && sp.side === side && game.lastHitter !== side) { moveToward(p, sp, speed, dt); p.auto = true; } // "Vào vị trí"
+  else if (p.queued && sp && sp.side === side && game.lastHitter !== side) { moveToward(p, standFor(side, sp, p.hand), speed, dt); p.auto = true; } // "Vào vị trí": ball to the chosen hand
   clampToHalf(p, side);
   // the hit happens when the ball is closest to the body (or very close), only with a shot picked;
   // canHit refuses volleys from the kitchen: the player waits for the bounce there
   if (game.phase === 'rally' && canHit(hitArgs(game, side, REACH_HUMAN))) {
-    const d = Math.hypot(game.ball.x - p.x, game.ball.y - p.y);
-    if (p.queued && (d < 0.32 || d > p.lastD)) humanHit(game, side, Math.min(d, p.lastD));
+    // a high ball is taken overhead in front of the body, otherwise at the side of the chosen hand
+    const c = game.ball.z > SMASH_Z ? p : contactPoint(side, p, p.hand);
+    const d = Math.hypot(game.ball.x - c.x, game.ball.y - c.y);
+    if (p.queued && (d < 0.18 || d > p.lastD)) humanHit(game, side, Math.min(d, p.lastD));
     else p.lastD = d;
   } else p.lastD = Infinity;
   p.stamina = regen(p.stamina, dt, game.phase === 'rally');
 }
 
-const IDLE = { joy: null, press: null, aim: null, release: false, tap: false };
+const IDLE = { joy: null, press: null, aim: null, release: false, tap: false, hand: false };
 /** Accepts the input shape from input.js; `shot` (a key pick) counts as a press. */
 function norm(i) {
   if (!i) return IDLE;
@@ -211,10 +210,12 @@ export function step(game, dt, inputs) {
   const inP = norm(inputs.P), inA = game.mode === 'local2' ? norm(inputs.A) : norm(null);
   game.clock += dt;
   for (const s of ['P', 'A']) game.players[s].swing = Math.max(0, game.players[s].swing - dt);
+  // Thuận tay / Trái tay switch: works any time and stays until pressed again
+  for (const s of ['P', 'A']) if (isHuman(game, s) && (s === 'P' ? inP : inA).hand) { const p = game.players[s]; p.hand = p.hand === 'bh' ? 'fh' : 'bh'; }
   // a press swings the paddle when no ball is on its way (the real swing comes with the hit)
   if (game.phase !== 'end') for (const s of ['P', 'A']) {
     const inp = s === 'P' ? inP : inA;
-    if (isHuman(game, s) && (inp.tap || inp.press) && !(game.phase === 'rally' && game.spot?.side === s)) { game.players[s].swing = 0.32; game.players[s].backhand = false; game.players[s].stroke = { style: 'drive', backhand: false, at: game.clock }; }
+    if (isHuman(game, s) && (inp.tap || inp.press) && !(game.phase === 'rally' && game.spot?.side === s)) { const pl = game.players[s], bh = pl.hand === 'bh'; pl.swing = 0.32; pl.backhand = bh; pl.stroke = { style: 'drive', backhand: bh, at: game.clock }; }
   }
 
   if (game.phase === 'end') { if (inP.tap || inA.tap) newMatch(game); return; }

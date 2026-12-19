@@ -1,12 +1,24 @@
 import { COURT } from './court.js';
 import { rand } from './rng.js';
 
+/**
+ * The real pickleball shots the player picks on the buttons.
+ *  drive: hard flat/topspin ball deep into the court (on a high ball it becomes a smash)
+ *  dink:  soft shot from the kitchen line that drops into the other kitchen
+ *  drop:  "third shot drop" from the back, a soft arc with backspin that dies in the kitchen
+ *  lob:   high topspin ball over the opponent's head to the baseline
+ *  flick: quick wrist attack from a low ball at the net, rising with topspin at the body
+ */
 export const SHOTS = {
-  bong: { name: 'Bổng', cost: 12 },
-  tha: { name: 'Thả nhẹ', cost: 4 },
-  bt: { name: 'Bình thường', cost: 8 },
-  manh: { name: 'Mạnh', cost: 25 },
+  drive: { name: 'Drive', cost: 8 },
+  dink: { name: 'Dink', cost: 3 },
+  drop: { name: 'Drop', cost: 5 },
+  lob: { name: 'Lob', cost: 10 },
+  flick: { name: 'Flick', cost: 12 },
 };
+export const HANDS = { fh: 'Thuận tay', bh: 'Trái tay' };
+/** A drive or flick on a ball above this height (m) is an overhead smash. */
+export const SMASH_Z = 1.3;
 export const STAMINA_MAX = 100;
 
 /** Player-chosen hit power (Cài đặt). Stronger = faster ball, more stamina, less accurate. */
@@ -29,23 +41,35 @@ export const regen = (stamina, dt, inRally) => Math.min(STAMINA_MAX, stamina + d
 export const moveFactor = (stamina) => (stamina < 30 ? 0.75 : 1);
 
 /**
- * Turn a chosen shot kind + base aim into a concrete target.
- * Depth ranges are written for side P (hitting toward y=0) and mirrored for A.
+ * Turn a chosen shot kind + base aim (direction from the drag) into a concrete ball:
+ * target, pace, flight time and spin. Depths are written for side P (hitting toward y=0)
+ * and mirrored for A. `quality` 0..1: how well the body met the ball. `ballZ` = contact height.
  */
-/** `quality` 0..1: how well the body met the ball (1 = perfect, lower = less accurate and softer). */
-export function planShot(kind, from, aim, stamina, rng, side, power = DEFAULT_POWER, quality = 1) {
+export function planShot(kind, from, aim, stamina, rng, side, power = DEFAULT_POWER, quality = 1, ballZ = 0.6) {
   const m = (y) => (side === 'P' ? y : COURT.L - y);
-  let { tx, ty, speed } = aim, err = 0, hard = false;
-  if (kind === 'manh') { ty = m(rand(rng, 0.4, 2.4)); speed = rand(rng, 14, 16); err = 0.35; hard = true; }
-  else if (kind === 'tha') { ty = m(rand(rng, 4.7, 6.0)); speed = Math.hypot(tx - from.x, ty - from.y) / 0.95; err = 0.15; }
-  else if (kind === 'bong') { ty = m(rand(rng, 0.4, 1.8)); speed = Math.hypot(tx - from.x, ty - from.y) / 1.8; }
+  let { tx } = aim, ty, speed, minT = 0.3, spin = 0, err = 0, hard = false, smash = false, clear = 0.25;
+  const T = (t) => { minT = t; speed = Math.hypot(tx - from.x, ty - from.y) / t; }; // soft shots are timed, not hit
+  const soft = () => 0.6 + 0.07 * Math.hypot(tx - from.x, ty - from.y) + rand(rng, -0.06, 0.06); // ~0.85 s across the kitchens, ~1.3 s from the baseline
+  if ((kind === 'drive' || kind === 'flick') && ballZ > SMASH_Z) {
+    smash = true; ty = m(rand(rng, 1.2, 4.5)); speed = rand(rng, 17, 19); spin = 3; err = 0.3; hard = true;
+  } else if (kind === 'drive') {
+    ty = m(rand(rng, 0.6, 2.8)); speed = rand(rng, 14, 16); spin = 4; err = 0.3;
+  } else if (kind === 'flick') {
+    ty = m(rand(rng, 0.8, 3.8)); speed = rand(rng, 12.5, 14); spin = 5; err = 0.35; hard = true;
+  } else if (kind === 'dink') {
+    ty = m(rand(rng, 4.9, 6.3)); T(soft()); spin = -0.5; err = 0.15; clear = 0.1;
+  } else if (kind === 'drop') {
+    ty = m(rand(rng, 4.7, 6.1)); T(soft() + 0.05); spin = -1; err = 0.25; clear = 0.15;
+  } else { // lob
+    ty = m(rand(rng, 0.4, 1.7)); T(rand(rng, 1.9, 2.3)); spin = 1.5; err = 0.3;
+  }
   const pw = POWER[clampPower(power)];
   speed *= pw.f; err = Math.max(0, err + pw.err);
   const q = Math.max(0, Math.min(1, quality));
   err += (1 - q) * 0.9; speed *= 0.85 + 0.15 * q;
-  if (pw.f >= 1.3) hard = true;
+  if (pw.f >= 1.3 && (kind === 'drive' || smash)) hard = true;
   const cost = costFor(kind, power), tired = stamina < cost;
   if (tired) { err += 1.3; speed *= 0.7; hard = false; }
   if (err > 0) { tx += rand(rng, -err, err); ty += rand(rng, -err, err) * 0.6; }
-  return { tx, ty, speed, minT: 0.45, cost, tired, hard };
+  return { tx, ty, speed, minT, spin, clear, cost, tired, hard, smash };
 }

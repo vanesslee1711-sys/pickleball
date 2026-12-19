@@ -4,7 +4,7 @@
 // three.js as X = x - 3.05, Y = z, Z = y - NET (near side is +Z, toward the camera).
 import * as T from './vendor/three.js';
 import { COURT } from './court.js';
-import { aimPreview } from './controls.js';
+import { aimPreview, standFor } from './controls.js';
 import { stepBall } from './physics.js';
 import { createPerson, loadModels } from './person3d.js';
 
@@ -346,10 +346,11 @@ export function createRenderer3D(canvas) {
       const show = game.phase === 'rally' && sp && sp.side === 'P' && game.lastHitter !== 'P';
       ring.visible = fill.visible = !!show; aim.visible = !!(show && p.queued);
       if (show) {
-        const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160), inside = Math.hypot(p.x - sp.x, p.y - sp.y) < 0.5;
-        ring.position.copy(V(sp.x, sp.y, 0.026)); fill.position.copy(V(sp.x, sp.y, 0.024));
+        const st = sp.z > 1.3 ? sp : standFor('P', sp, p.hand); // stand so the ball comes to the chosen hand
+        const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160), inside = Math.hypot(p.x - st.x, p.y - st.y) < 0.5;
+        ring.position.copy(V(st.x, st.y, 0.026)); fill.position.copy(V(st.x, st.y, 0.024));
         ring.material.opacity = inside ? 1 : 0.55 + 0.45 * pulse; fill.material.opacity = inside ? 0.35 : 0.15;
-        if (p.queued) { const t = aimPreview(game, 'P', p.aim); aim.position.copy(V(t.x, t.y, 0.028)); aim.material.color.set(p.locked ? '#ffffff' : '#7dffb0'); }
+        if (p.queued) { const t = aimPreview(game, 'P', p.aim, p.queued); aim.position.copy(V(t.x, t.y, 0.028)); aim.material.color.set(p.locked ? '#ffffff' : '#7dffb0'); }
       }
       const inK = (pl) => Math.abs(pl.y - COURT.NET) <= COURT.KITCHEN;
       kitchenGlow[0].visible = inK(game.players.P); kitchenGlow[0].position.copy(V(CX, COURT.NET + COURT.KITCHEN / 2, 0.02));

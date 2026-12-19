@@ -1,15 +1,17 @@
 // On-screen controls like a mobile sports game: a joystick on the left to run,
-// a cluster of shot buttons on the right (big "Đánh" plus Bổng, Thả nhẹ, Đập mạnh).
+// the real pickleball shots on the right (big Drive plus Dink, Drop, Lob, Flick)
+// and a Thuận tay / Trái tay switch above the joystick.
 // Pure layout + prediction helpers so they can be tested without a canvas.
 import { COURT } from './court.js';
 import { stepBall } from './physics.js';
 
-/** Buttons: kind, label, icon, angle (deg) from the big button's centre (0 = the big button itself). */
+/** Shot buttons: kind, label, icon, angle (deg) from the big button's centre (none = the big button itself). */
 export const BUTTONS = [
-  { kind: 'bt', label: 'Đánh', icon: 'paddle', big: true },
-  { kind: 'tha', label: 'Thả nhẹ', icon: 'down', deg: 180 },
-  { kind: 'bong', label: 'Bổng', icon: 'up', deg: 132 },
-  { kind: 'manh', label: 'Đập mạnh', icon: 'bolt', deg: 88 },
+  { kind: 'drive', label: 'Drive', icon: 'paddle', big: true },
+  { kind: 'dink', label: 'Dink', icon: 'down', deg: 180 },
+  { kind: 'drop', label: 'Drop', icon: 'drop', deg: 144 },
+  { kind: 'lob', label: 'Lob', icon: 'up', deg: 108 },
+  { kind: 'flick', label: 'Flick', icon: 'bolt', deg: 72 },
 ];
 
 const mirror = (W, H, c) => ({ ...c, cx: W - c.cx, cy: H - c.cy });
@@ -21,15 +23,17 @@ const mirror = (W, H, c) => ({ ...c, cx: W - c.cx, cy: H - c.cy });
  */
 export function controlsLayout(W, H, mode) {
   const u = Math.min(W, H * 0.6);
-  const R = Math.max(32, Math.min(50, u * 0.11)), r = R * 0.66, pad = 12;
-  const big = { cx: W - pad - R, cy: H - pad - R };
+  const R = Math.max(32, Math.min(50, u * 0.11)), r = R * 0.6, pad = 12;
+  const big = { cx: W - pad - R - 6, cy: H - pad - R };
   const btns = BUTTONS.map((b) => {
     if (b.big) return { ...b, cx: big.cx, cy: big.cy, r: R };
-    const a = (b.deg * Math.PI) / 180, d = R + r + 7;
+    const a = (b.deg * Math.PI) / 180, d = R + r + 14;
     return { ...b, cx: big.cx + Math.cos(a) * d, cy: big.cy - Math.sin(a) * d, r };
   });
   const jr = Math.max(40, Math.min(60, u * 0.14));
   const joy = { cx: pad + jr + 4, cy: H - pad - jr - 4, r: jr };
+  const hr = r * 0.95; // forehand / backhand switch, above the joystick
+  btns.push({ kind: 'hand', icon: 'hand', cx: joy.cx, cy: joy.cy - jr - hr - 16, r: hr });
   const out = { P: { side: 'P', joy, btns, flip: false } };
   if (mode === 'local2') out.A = { side: 'A', joy: mirror(W, H, joy), btns: btns.map((b) => mirror(W, H, b)), flip: true };
   return out;
@@ -37,7 +41,7 @@ export function controlsLayout(W, H, mode) {
 
 /** Screen space to keep clear of the court so the buttons don't cover your player. */
 export function controlsPad(W, H, mode) {
-  const set = controlsLayout(W, H, mode).P, top = Math.min(...set.btns.map((b) => b.cy - b.r));
+  const set = controlsLayout(W, H, mode).P, top = Math.min(...set.btns.filter((b) => b.kind !== 'hand').map((b) => b.cy - b.r));
   const pad = Math.max(0, H - top - 40); // the area behind the baseline may sit under the buttons
   return mode === 'local2' ? { top: pad * 0.8, bot: pad * 0.8 } : { top: 0, bot: pad };
 }
@@ -83,13 +87,28 @@ export function predictSpot(ball, side) {
 /** "Thuận tay" (forehand) when the ball is on the player's racket side. P faces up (+x is right), A faces down. */
 export const handOf = (side, player, ball) => ((side === 'P' ? ball.x >= player.x : ball.x <= player.x) ? 'Thuận tay' : 'Trái tay');
 
+/** How far to the side of the body a groundstroke meets the ball (m). */
+export const SIDE_REACH = 0.45;
+/** Where the ball should meet the player on the chosen hand: right of the body for a forehand (P faces up). */
+export const contactPoint = (side, player, hand) => {
+  const s = (side === 'P' ? 1 : -1) * (hand === 'bh' ? -1 : 1);
+  return { x: player.x + s * SIDE_REACH, y: player.y };
+};
+/** Where to stand so the ball at `spot` comes to the chosen hand. */
+export const standFor = (side, spot, hand) => {
+  const s = (side === 'P' ? 1 : -1) * (hand === 'bh' ? -1 : 1);
+  return { x: spot.x - s * SIDE_REACH, y: spot.y };
+};
+
 /** Hit quality 0..1 from the distance between the body and the ball at contact. */
 export const qualityOf = (dist, reach) => Math.max(0.05, Math.min(1, 1 - (dist - 0.3) / (reach - 0.3) * 0.9));
 
-/** Where a drag on the button would send the ball (for the little target marker). */
-export function aimPreview(game, side, aim) {
+/** Typical landing depth of each shot, metres from the far baseline. */
+const DEPTH = { drive: 1.7, flick: 2.3, dink: 5.6, drop: 5.4, lob: 1.0 };
+/** Where a drag on the button would send the ball (for the little target marker): direction from the drag, depth from the shot. */
+export function aimPreview(game, side, aim, kind = 'drive') {
   const opp = game.players[side === 'P' ? 'A' : 'P'];
   const tx = aim && Math.abs(aim.x) > 0.15 ? Math.max(0.35, Math.min(COURT.W - 0.35, 3.05 + aim.x * 2.75)) : (opp.x > 3.05 ? 1.45 : 4.65);
-  const d = aim && Math.abs(aim.y) > 0.15 ? Math.max(0.5, Math.min(4.4, 2.4 - (side === 'P' ? -aim.y : aim.y) * 1.9)) : 2.4;
+  const d = DEPTH[kind] ?? 2.4;
   return { x: tx, y: side === 'P' ? d : COURT.L - d };
 }

@@ -13,25 +13,27 @@ test('no hint when it is not my ball', () => {
   assert.equal(suggestShot(g({ phase: 'serve' }), 'P'), null);
 });
 test('return of serve deep, third shot drop', () => {
-  assert.equal(suggestShot(g({ rallyHits: 0 }), 'P').kind, 'bt');
-  assert.equal(suggestShot(g({ rallyHits: 1 }), 'P').kind, 'tha');
+  assert.equal(suggestShot(g({ rallyHits: 0 }), 'P').kind, 'drive');
+  assert.equal(suggestShot(g({ rallyHits: 1 }), 'P').kind, 'drop');
 });
 test('high ball near the net: smash', () => {
   const s = g(); s.ball.z = 1.8; s.players.P.y = 9.5;
-  assert.equal(suggestShot(s, 'P').kind, 'manh');
+  assert.equal(suggestShot(s, 'P').kind, 'drive');
 });
 test('both at the kitchen line: dink', () => {
   const s = g(); s.players.P.y = 9.1; s.players.A.y = 4.3;
-  assert.equal(suggestShot(s, 'P').kind, 'tha');
+  assert.equal(suggestShot(s, 'P').kind, 'dink');
 });
-test('opponent at the net, me deep: lob', () => {
+test('opponent at the net: drop from deep, lob from mid-court', () => {
   const s = g(); s.players.A.y = 4.3;
-  assert.equal(suggestShot(s, 'P').kind, 'bong');
+  assert.equal(suggestShot(s, 'P').kind, 'drop');
+  s.players.P.y = 10.8;
+  assert.equal(suggestShot(s, 'P').kind, 'lob');
 });
-test('opponent deep: drop', () => { assert.equal(suggestShot(g(), 'P').kind, 'tha'); });
+test('opponent deep: drop', () => { assert.equal(suggestShot(g(), 'P').kind, 'drop'); });
 test('tired: never suggests a shot you cannot afford', () => {
-  const s = g(); s.ball.z = 1.8; s.players.P.y = 9.5; s.players.P.stamina = 10;
-  assert.equal(suggestShot(s, 'P').kind, 'bt');
+  const s = g(); s.ball.z = 1.8; s.players.P.y = 9.5; s.players.P.stamina = 5;
+  assert.equal(suggestShot(s, 'P').kind, 'dink');
 });
 test('works for the top player too', () => {
   const s = g({ lastHitter: 'P' }); s.ball.vy = -5; s.ball.y = 4;

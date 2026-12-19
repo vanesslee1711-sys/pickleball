@@ -40,12 +40,12 @@ test('after end, a tap starts a new match at 0-0', () => {
 });
 test('stamina stays within 0..100', () => {
   const g = createGame({ mode: 'ai', level: 'hay', control: 'A', seed: 3 });
-  const kinds = ['manh', 'bong', 'tha', 'bt'];
+  const kinds = ['drive', 'dink', 'drop', 'lob', 'flick'];
   let k = 0;
   run(g, 60, (gg) => {
     const p = gg.players.P;
     assert.ok(p.stamina >= 0 && p.stamina <= 100, `stamina ${p.stamina}`);
-    return inputs({ ...idle(), joy: { x: Math.sign(gg.ball.x - p.x), y: 0 }, tap: true, press: kinds[k++ % 4] });
+    return inputs({ ...idle(), joy: { x: Math.sign(gg.ball.x - p.x), y: 0 }, tap: true, press: kinds[k++ % 5] });
   });
 });
 test('inputs.A ignored in ai mode', () => {
@@ -55,15 +55,35 @@ test('inputs.A ignored in ai mode', () => {
   assert.equal(g.players.A.x, x0);
   assert.equal(g.phase, 'serve');
 });
-test('selected shot reverts to normal after a hit', () => {
+test('a picked shot is used for one ball and costs its stamina', () => {
   const g = createGame({ mode: 'ai', level: 'tb', control: 'A', seed: 4 });
   g.phase = 'rally'; g.lastHitter = 'A'; g.rallyHits = 2; g.bounces = 1;
   Object.assign(g.ball, { x: 3, y: 12.5, z: 0.6, vx: 0, vy: 1, vz: 0 });
-  Object.assign(g.players.P, { x: 3, y: 12.8 });
-  g.step(1 / 120, inputs({ ...idle(), press: 'manh' }));
+  Object.assign(g.players.P, { x: 2.55, y: 12.5 }); // ball on the forehand side
+  g.step(1 / 120, inputs({ ...idle(), press: 'flick' }));
   assert.equal(g.lastHitter, 'P');
-  assert.equal(g.players.P.shot, 'bt');
-  assert.equal(g.players.P.stamina > 74 && g.players.P.stamina < 76, true);
+  assert.equal(g.players.P.queued, null);
+  assert.equal(g.players.P.stroke.kind, 'flick');
+  assert.equal(g.players.P.stamina > 87 && g.players.P.stamina < 89, true);
+});
+test('Thuận tay / Trái tay: the switch stays, the player lines up the ball on that side and swings that way', () => {
+  const g = createGame({ mode: 'ai', level: 'tb', seed: 5 });
+  g.step(1 / 120, inputs({ ...idle(), hand: true }));
+  assert.equal(g.players.P.hand, 'bh');
+  g.step(1 / 120, inputs({ ...idle(), tap: true })); // serve
+  for (let t = 0; t < 3 && g.lastHitter !== 'A'; t += 1 / 120) { g.step(1 / 120, inputs()); g.events.length = 0; }
+  g.step(1 / 120, inputs({ ...idle(), press: 'drive', release: true }));
+  let hit = null;
+  for (let t = 0; t < 4 && g.lastHitter === 'A'; t += 1 / 120) {
+    const ballX = g.ball.x;
+    g.step(1 / 120, inputs());
+    if (g.lastHitter === 'P') hit = { ballX, px: g.players.P.x };
+    g.events.length = 0;
+  }
+  assert.ok(hit, 'hit');
+  assert.ok(hit.ballX < hit.px - 0.2, `ball on the left (backhand) side: ${JSON.stringify(hit)}`);
+  assert.equal(g.players.P.stroke.backhand, true);
+  assert.equal(g.players.P.hand, 'bh', 'stays on backhand until switched back');
 });
 test('a serve into the kitchen is a fault', () => {
   const g = createGame({ mode: 'ai', level: 'tb', control: 'A', seed: 1 });
@@ -96,7 +116,7 @@ test('hit power setting: stored on players, changeable mid-game, drains more sta
 test('a click swings the arm even with no ball around (any phase)', () => {
   const g = createGame({ mode: 'ai', level: 'tb', seed: 3 });
   g.phase = 'point'; g.timer = 1;
-  g.step(1 / 120, inputs({ ...idle(), press: 'bt' }));
+  g.step(1 / 120, inputs({ ...idle(), press: 'drive' }));
   assert.ok(g.players.P.swing > 0.2);
 });
 test('a picked shot hits when the ball is closest; no volley from the kitchen; no pick, no hit', () => {
@@ -105,10 +125,10 @@ test('a picked shot hits when the ball is closest; no volley from the kitchen; n
     g.match.server = 'A';
     g.phase = 'rally'; g.lastHitter = 'A'; g.rallyHits = 3; g.bounces = bounces;
     Object.assign(g.ball, { x: 3, y: y + 0.2, z: 0.8, vx: 0, vy: 0.5, vz: 0 });
-    Object.assign(g.players.P, { x: 3, y });
+    Object.assign(g.players.P, { x: 2.55, y: y + 0.2 }); // ball right at the forehand contact point
     return g;
   };
-  const press = () => inputs({ ...idle(), press: 'bt' });
+  const press = () => inputs({ ...idle(), press: 'drive' });
   const g1 = setup(11, 1); g1.step(1 / 120, press());
   assert.equal(g1.lastHitter, 'P', 'hit');
   const g0 = setup(11, 1); for (let k = 0; k < 30; k++) g0.step(1 / 120, inputs());
@@ -125,7 +145,7 @@ test('a shot pressed early: the player runs into the circle and hits with that s
   for (let t = 0; t < 3 && g.lastHitter !== 'A'; t += 1 / 120) { g.step(1 / 120, inputs()); g.events.length = 0; }
   assert.equal(g.lastHitter, 'A');
   assert.equal(g.spot?.side, 'P', 'a circle for my ball');
-  g.step(1 / 120, inputs({ ...idle(), press: 'bong', release: true }));
+  g.step(1 / 120, inputs({ ...idle(), press: 'lob', release: true }));
   let quality = null;
   for (let t = 0; t < 4 && g.lastHitter === 'A'; t += 1 / 120) {
     g.step(1 / 120, inputs());
@@ -133,7 +153,7 @@ test('a shot pressed early: the player runs into the circle and hits with that s
     g.events.length = 0;
   }
   assert.equal(g.lastHitter, 'P');
-  assert.equal(quality.kind, 'bong');
+  assert.equal(quality.kind, 'lob');
   assert.ok(quality.q > 0.6, `quality ${quality.q}`);
 });
 test('the joystick moves the player; dragging on the button aims left/right', () => {
