@@ -15,7 +15,7 @@ let r3d = null, r3dTried = false;
 function want3d() {
   if (r3dTried || !useCam()) return;
   r3dTried = true;
-  import('./render3d.js').then((m) => { r3d = m.createRenderer3D(canvas3); resize(); }).catch(() => { r3d = null; });
+  import('./render3d.js').then((m) => { r3d = m.createRenderer3D(canvas3); if (debug) window.__r3d = r3d; resize(); }).catch(() => { r3d = null; });
 }
 
 function resize() {

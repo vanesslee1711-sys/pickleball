@@ -64,13 +64,16 @@ function float(game, text, side) {
   game.events.push({ type: 'float', text, x: p.x, y: p.y + (side === 'P' ? -0.8 : 0.8) });
 }
 
-function launch(game, side, tx, ty, speed, minT, hard) {
+function launch(game, side, tx, ty, speed, minT, hard, kind = null) {
+  const z0 = game.ball.z;
   aimShot(game.ball, tx, ty, speed, minT);
   const wasRally = game.phase === 'rally';
   game.phase = 'rally';
   game.lastHitter = side; game.bounces = 0; game.hard = !!hard; game.aiReply = undefined;
   const hitter = game.players[side];
   hitter.swing = 0.32; hitter.backhand = handOf(side, hitter, game.ball) === 'Trái tay';
+  // how the body moves for this hit (only drawn, never changes the ball)
+  hitter.stroke = { style: wasRally ? strokeStyle(kind, z0, Math.abs(hitter.y - COURT.NET), speed) : 'serve', backhand: wasRally && hitter.backhand, at: game.clock };
   // the circle on the court: where the other player should stand to meet this ball
   const recv = other(side), sp = predictSpot(game.ball, recv);
   game.spot = sp ? { side: recv, x: sp.x, y: sp.y, z: sp.z, at: game.clock + sp.t, dur: sp.t } : null;
@@ -79,6 +82,21 @@ function launch(game, side, tx, ty, speed, minT, hard) {
     game.rallyHits++;
     if (game.rallyHits % 5 === 0) game.events.push({ type: 'float', text: `Chuỗi ${game.rallyHits}!`, x: game.ball.x, y: game.ball.y });
   }
+}
+
+/**
+ * Body motion for a hit: drive, lob, dink, flick (quick attack from the kitchen line) or smash (overhead).
+ * `kind` is the button (bt/bong/tha/manh) or null for the computer; `z` the contact height, `fromNet` metres.
+ */
+export function strokeStyle(kind, z, fromNet, speed = 10) {
+  if (z > 1.35) return 'smash';
+  const atNet = fromNet < 3.1;
+  if (kind === 'bong') return 'lob';
+  if (kind === 'tha') return atNet ? 'dink' : 'drop';
+  if (kind === 'manh') return atNet && z < 1 ? 'flick' : 'drive';
+  if (kind === 'bt') return atNet && z < 0.55 ? 'dink' : 'drive';
+  if (atNet) return speed < 8 ? 'dink' : 'flick';
+  return speed < 7.5 ? 'drop' : 'drive';
 }
 
 /** A human hit with the shot picked on the buttons, aimed by the drag; `dist` = body-to-ball at contact. */
@@ -91,7 +109,7 @@ function humanHit(game, side, dist) {
   else float(game, `${hand} · ${SHOTS[kind].name} ${Math.round(q * 100)}%`, side);
   game.events.push({ type: 'quality', side, kind, hand, q });
   p.shot = 'bt'; p.queued = null; p.aim = null; p.locked = false; p.lastD = Infinity;
-  launch(game, side, plan.tx, plan.ty, plan.speed, plan.minT, plan.hard);
+  launch(game, side, plan.tx, plan.ty, plan.speed, plan.minT, plan.hard, kind);
 }
 
 /** Target from the drag on the button (screen direction = court direction); no drag = away from the opponent. */
@@ -174,7 +192,7 @@ export function step(game, dt, inputs) {
   // a press swings the paddle when no ball is on its way (the real swing comes with the hit)
   if (game.phase !== 'end') for (const s of ['P', 'A']) {
     const inp = s === 'P' ? inP : inA;
-    if (isHuman(game, s) && (inp.tap || inp.press) && !(game.phase === 'rally' && game.spot?.side === s)) { game.players[s].swing = 0.32; game.players[s].backhand = false; }
+    if (isHuman(game, s) && (inp.tap || inp.press) && !(game.phase === 'rally' && game.spot?.side === s)) { game.players[s].swing = 0.32; game.players[s].backhand = false; game.players[s].stroke = { style: 'drive', backhand: false, at: game.clock }; }
   }
 
   if (game.phase === 'end') { if (inP.tap || inA.tap) newMatch(game); return; }

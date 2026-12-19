@@ -3,6 +3,7 @@
 // Built facing +Z; its right hand is on local -X.
 import * as T from './vendor/three.js';
 import { COURT } from './court.js';
+import { strokeStyle as strokeStyleOf } from './game.js';
 
 const CX = COURT.W / 2;
 const M = (color, rough = 0.7) => new T.MeshStandardMaterial({ color, roughness: rough, metalness: 0 });
@@ -106,7 +107,7 @@ export function createPrimitivePerson(look) {
 
   const st8 = { x: null, y: null, speed: 0, phase: 0 };
   return {
-    root,
+    root, primitive: true,
     update(p, side, game, dt) {
       root.position.set(p.x - CX, 0, p.y - COURT.NET);
       root.rotation.y = side === 'P' ? Math.PI : 0;
@@ -233,6 +234,108 @@ function paddleMesh(look) {
   return g;
 }
 
+
+// ---- Body poses for the strokes -------------------------------------------------------
+// Directions are in the player's own space for a right-hander: x = to the right, y = up,
+// z = toward the net. ua/la = paddle arm (upper arm, forearm), ul/ll = free arm.
+// drop = how far the hips sink (knees bend to match), lean = bend forward at the waist,
+// yaw = shoulder turn (+ = right shoulder back), face = paddle face tilt (open for lobs/dinks).
+const BLANK = { drop: 0.1, lean: 0.28, yaw: 0, wide: 0.16, stagger: 0, face: 0, lock: 0, ua: [0.28, -0.75, 0.45], la: [-0.15, 0.05, 1], ul: [0.3, -0.75, 0.4], ll: [-0.2, -0.1, 1] };
+const P = (o, base = BLANK) => ({ ...base, ...o });
+export const READY = P({});
+const IDLE = P({ drop: 0.03, lean: 0.08, wide: 0.08, ua: [0.25, -0.9, 0.2], la: [0.1, -0.4, 0.9], ul: [0.2, -0.95, 0.1], ll: [0.1, -0.6, 0.8] });
+const K3 = (back, hit, follow, speed = 1) => { const b = P(back); const h = P(hit, b); return { back: b, hit: h, follow: P(follow, h), speed }; };
+export const STROKES = {
+  drive: {
+    fh: K3({ drop: 0.13, lean: 0.3, yaw: 0.95, wide: 0.2, stagger: 0.25, ua: [0.8, -0.45, -0.45], la: [0.55, -0.35, -0.75], ul: [-0.1, -0.35, 0.95], ll: [-0.3, -0.1, 1] },
+      { drop: 0.14, lean: 0.32, yaw: 0.1, ua: [0.65, -0.5, 0.55], la: [0.35, -0.2, 1], ul: [0.4, -0.6, 0.6], ll: [0.1, -0.4, 0.9] },
+      { drop: 0.1, lean: 0.22, yaw: -0.75, ua: [-0.25, 0.35, 0.9], la: [-0.7, 0.65, 0.3], ul: [0.6, -0.8, -0.1], ll: [0.3, -0.6, 0.4] }),
+    bh: K3({ drop: 0.13, lean: 0.3, yaw: -0.9, wide: 0.2, stagger: -0.25, ua: [-0.55, -0.6, 0.4], la: [-0.6, -0.35, -0.55], ul: [0.5, -0.6, -0.3], ll: [0.3, -0.5, 0.2] },
+      { drop: 0.14, yaw: -0.15, ua: [0.15, -0.55, 0.85], la: [0.35, -0.2, 1], ul: [0.6, -0.6, -0.4], ll: [0.4, -0.5, -0.2] },
+      { drop: 0.1, lean: 0.2, yaw: 0.5, ua: [0.75, 0.3, 0.6], la: [0.85, 0.55, 0.2], ul: [0.7, -0.6, -0.5], ll: [0.4, -0.6, -0.3] }),
+  },
+  lob: {
+    fh: K3({ drop: 0.2, lean: 0.3, yaw: 0.7, wide: 0.22, stagger: 0.25, face: -0.5, ua: [0.6, -0.75, -0.3], la: [0.4, -0.75, -0.5], ul: [-0.1, -0.4, 0.9], ll: [-0.2, -0.2, 1] },
+      { yaw: 0.1, lean: 0.25, face: -0.7, ua: [0.45, -0.85, 0.35], la: [0.25, -0.6, 0.8] },
+      { drop: 0.03, lean: -0.05, yaw: -0.2, ua: [0.15, 0.85, 0.5], la: [0, 1, 0.2], ul: [0.4, -0.7, 0.3], ll: [0.2, -0.4, 0.6] }, 1.1),
+    bh: K3({ drop: 0.2, lean: 0.3, yaw: -0.7, wide: 0.22, stagger: -0.25, face: 0.5, ua: [-0.45, -0.75, 0.2], la: [-0.5, -0.7, -0.3], ul: [0.5, -0.6, -0.2], ll: [0.3, -0.5, 0.2] },
+      { yaw: -0.1, lean: 0.25, face: 0.7, ua: [0.1, -0.85, 0.5], la: [0.2, -0.6, 0.8] },
+      { drop: 0.03, lean: -0.05, yaw: 0.3, ua: [0.45, 0.8, 0.45], la: [0.4, 0.95, 0.1] }, 1.1),
+  },
+  dink: {
+    fh: K3({ drop: 0.24, lean: 0.42, yaw: 0.3, wide: 0.26, stagger: 0.35, face: -0.3, ua: [0.35, -0.85, -0.1], la: [0.25, -0.85, 0.15], ul: [0.4, -0.6, 0.5], ll: [0.1, -0.3, 0.9] },
+      { drop: 0.25, lean: 0.45, yaw: 0.05, face: -0.35, ua: [0.3, -0.8, 0.45], la: [0.15, -0.65, 0.75] },
+      { drop: 0.22, lean: 0.42, yaw: -0.1, ua: [0.2, -0.55, 0.8], la: [0.05, -0.2, 1] }, 1.25),
+    bh: K3({ drop: 0.24, lean: 0.42, yaw: -0.3, wide: 0.26, stagger: -0.35, face: 0.3, ua: [-0.2, -0.85, 0.35], la: [-0.35, -0.8, 0.1], ul: [0.5, -0.6, 0.3], ll: [0.2, -0.4, 0.7] },
+      { drop: 0.25, lean: 0.45, yaw: -0.05, face: 0.35, ua: [0.1, -0.8, 0.55], la: [0.05, -0.65, 0.75] },
+      { drop: 0.22, lean: 0.42, yaw: 0.1, ua: [0.25, -0.5, 0.85], la: [0.25, -0.15, 1] }, 1.25),
+  },
+  flick: {
+    fh: K3({ drop: 0.22, lean: 0.42, yaw: 0.35, wide: 0.26, stagger: 0.35, ua: [0.4, -0.75, 0.35], la: [0.55, -0.55, 0.3], ul: [0.45, -0.55, 0.5], ll: [0.1, -0.3, 0.9] },
+      { drop: 0.2, lean: 0.38, yaw: 0, ua: [0.3, -0.55, 0.75], la: [0.15, -0.1, 1] },
+      { drop: 0.12, lean: 0.25, yaw: -0.45, ua: [0, -0.1, 0.95], la: [-0.45, 0.6, 0.65] }, 0.75),
+    bh: K3({ drop: 0.22, lean: 0.42, yaw: -0.4, wide: 0.26, stagger: -0.35, ua: [-0.15, -0.75, 0.55], la: [-0.5, -0.5, 0.4], ul: [0.5, -0.6, 0.3], ll: [0.2, -0.4, 0.7] },
+      { drop: 0.2, lean: 0.38, yaw: 0, ua: [0.15, -0.55, 0.8], la: [0.25, -0.1, 1] },
+      { drop: 0.12, lean: 0.25, yaw: 0.35, ua: [0.45, 0, 0.85], la: [0.6, 0.55, 0.5] }, 0.75),
+  },
+  smash: {
+    fh: K3({ drop: 0.06, lean: -0.12, yaw: 0.85, wide: 0.2, stagger: 0.35, ua: [0.65, 0.55, -0.35], la: [0.15, 0.35, -0.9], ul: [-0.1, 0.9, 0.4], ll: [-0.05, 1, 0.2] },
+      { drop: 0.05, lean: 0.05, yaw: 0.1, ua: [0.25, 0.95, 0.25], la: [0.05, 0.85, 0.5], ul: [0.3, -0.2, 0.9], ll: [0.2, -0.4, 0.8] },
+      { drop: 0.14, lean: 0.4, yaw: -0.65, ua: [-0.3, -0.5, 0.6], la: [-0.55, -0.7, 0.35], ul: [0.5, -0.8, -0.2], ll: [0.3, -0.7, 0.2] }),
+  },
+  serve: {
+    fh: K3({ drop: 0.08, lean: 0.2, yaw: 0.5, wide: 0.14, stagger: 0.35, ua: [0.35, -0.8, -0.5], la: [0.25, -0.75, -0.55], ul: [-0.05, -0.5, 0.85], ll: [-0.15, -0.2, 1] },
+      { drop: 0.1, lean: 0.25, yaw: 0.05, ua: [0.3, -0.85, 0.4], la: [0.2, -0.6, 0.8] },
+      { drop: 0.04, lean: 0.12, yaw: -0.3, ua: [0.05, 0.45, 0.9], la: [-0.25, 0.8, 0.55], ul: [0.35, -0.8, 0.2], ll: [0.2, -0.6, 0.5] }, 1.1),
+  },
+};
+// a third-shot drop from the back: a softer, more upright dink with a bigger backswing
+STROKES.drop = { fh: K3({ ...STROKES.dink.fh.back, drop: 0.16, lean: 0.32, yaw: 0.5, ua: [0.45, -0.8, -0.3] }, STROKES.dink.fh.hit, { ...STROKES.dink.fh.follow, drop: 0.12, lean: 0.3, ua: [0.15, -0.35, 0.9], la: [0, 0.1, 1] }, 1.2),
+  bh: K3({ ...STROKES.dink.bh.back, drop: 0.16, lean: 0.32, yaw: -0.5 }, STROKES.dink.bh.hit, { ...STROKES.dink.bh.follow, drop: 0.12, lean: 0.3, ua: [0.35, -0.3, 0.85], la: [0.3, 0.1, 1] }, 1.2) };
+STROKES.smash.bh = STROKES.smash.fh; STROKES.serve.bh = STROKES.serve.fh;
+
+function blank() { return { ...BLANK, ua: [0, 0, 0], la: [0, 0, 0], ul: [0, 0, 0], ll: [0, 0, 0] }; }
+const ease = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+/** out = a..b at t (0..1) */
+export function lerpPose(a, b, t, out = blank()) {
+  for (const k of ['drop', 'lean', 'yaw', 'wide', 'stagger', 'face', 'lock']) out[k] = a[k] + (b[k] - a[k]) * t;
+  for (const k of ['ua', 'la', 'ul', 'll']) for (let i = 0; i < 3; i++) out[k][i] = a[k][i] + (b[k][i] - a[k][i]) * t;
+  return out;
+}
+const _mid = blank(), _a = blank();
+/**
+ * The pose for this moment: ready stance, the backswing while the ball comes (once the shot is
+ * chosen), then the swing through contact and the follow-through after the hit.
+ */
+export function strokePose(p, side, game, out) {
+  const clock = game.clock || 0, rally = game.phase === 'rally';
+  const base = rally || game.phase === 'serve' ? READY : IDLE;
+  const sk = p.stroke, tau = sk ? clock - sk.at : -1;
+  const K = (style, bh) => STROKES[style][bh ? 'bh' : 'fh'];
+  if (sk && tau >= 0 && tau < 0.75 * (STROKES[sk.style]?.fh.speed || 1)) {
+    const k = K(sk.style, sk.backhand), t = tau / k.speed;
+    lerpPose(k.back, k.hit, 0.55, _mid);
+    if (t < 0.06) lerpPose(_mid, k.hit, t / 0.06, out);
+    else if (t < 0.32) lerpPose(k.hit, k.follow, 1 - (1 - (t - 0.06) / 0.26) ** 2, out);
+    else lerpPose(k.follow, base, ease((t - 0.32) / 0.38), out);
+    out.lock = t < 0.45 ? 1 : 0;
+    return out;
+  }
+  const sp = game.spot, human = game.mode === 'local2' || side === 'P';
+  if (rally && sp && sp.side === side && game.lastHitter !== side && (!human || p.queued)) {
+    const tc = sp.at - clock, fromNet = Math.abs(p.y - COURT.NET);
+    const style = strokeStyleOf(p.queued || null, sp.z, fromNet);
+    const bh = (side === 'P' ? sp.x < p.x : sp.x > p.x) && style !== 'smash';
+    const k = K(style, bh);
+    if (tc > 0.12) lerpPose(base, k.back, ease((0.7 - tc) / 0.5), out);
+    else lerpPose(k.back, lerpPose(k.back, k.hit, 0.55, _a), ease((0.12 - tc) / 0.12), out);
+    out.lock = 1;
+    return out;
+  }
+  if (game.phase === 'serve' && game.match?.server === side) { lerpPose(base, STROKES.serve.fh.back, 0.75, out); return out; }
+  return lerpPose(base, base, 0, out);
+}
+
 function createRealPerson(look) {
   const build = look.build === 'f' ? 'f' : 'm';
   const src = MODELS[build];
@@ -296,8 +399,18 @@ function createRealPerson(look) {
     bone.updateWorldMatrix(false, true);
   }
   const D = (x, y, z) => new T.Vector3(x, y, z);
-  const st8 = { x: null, y: null, speed: 0, phase: 0 };
+  function pitch(bone, angle) { // lean forward (+) / back (-) around the person's left-right axis
+    bone.updateWorldMatrix(true, false);
+    v1.set(1, 0, 0).applyQuaternion(rootQ);
+    q.setFromAxisAngle(v1, angle);
+    bone.getWorldQuaternion(q2); q2.premultiply(q);
+    bone.parent.getWorldQuaternion(q); bone.quaternion.copy(q.invert().multiply(q2));
+    bone.updateWorldMatrix(false, true);
+  }
+  const st8 = { x: null, y: null, speed: 0, phase: 0, pose: null };
   const R = (x) => x * rs, Lx = (x) => -x * rs; // right-side / left-side x
+  const pose = blank(), tmpA = blank(), tmpB = blank();
+  const toV = (a, out) => out.set(R(a[0]), a[1], a[2]);
 
   return {
     root,
@@ -310,53 +423,47 @@ function createRealPerson(look) {
       const d = Math.hypot(p.x - st8.x, p.y - st8.y); st8.x = p.x; st8.y = p.y;
       st8.speed += (Math.min(dt > 0 ? d / dt : 0, 6) - st8.speed) * Math.min(1, dt * 10);
       st8.phase += d * 3.6;
-      const m = Math.min(1, st8.speed / 3), s = Math.sin(st8.phase), c = Math.cos(st8.phase);
-      const ready = game.phase === 'rally' && game.lastHitter && game.lastHitter !== side ? 1 : 0.35;
+      const m = Math.min(1, st8.speed / 3), s = Math.sin(st8.phase);
       for (const [b, r0] of rest) b.quaternion.copy(r0);
-      // crouch: lower the hips, bend the knees
-      const drop = 0.07 * ready + Math.abs(c) * 0.035 * m;
-      model.position.y = -drop;
-      const t = p.swing > 0 ? 1 - Math.min(1, p.swing / 0.32) : -1;
-      // torso: lean forward, turn with the swing
-      let yaw = 0;
-      if (t >= 0) yaw = p.backhand ? R(-1) * (0.7 - 1.3 * t) : R(1) * (-0.7 + 1.3 * t) * -1;
-      twist(bones.spine_01, yaw * 0.5); twist(bones.spine_02, yaw * 0.5);
-      // legs: run cycle, knees bent in the ready stance
-      for (const [th, ca, ft, k] of [[bones.thigh_r, bones.calf_r, bones.foot_r, 1], [bones.thigh_l, bones.calf_l, bones.foot_l, -1]]) {
-        const a = s * k * 0.55 * m, bend = 0.25 * ready + Math.max(0, -s * k) * 0.9 * m;
-        aim(th, ca, D(0.04 * (k === 1 ? rs : -rs), -Math.cos(a) , Math.sin(a) + 0.28 * ready));
-        aim(ca, ft, D(0, -1, Math.sin(a) - bend));
+
+      strokePose(p, side, game, pose);
+      // running loosens the stance a little
+      const run = m * (1 - pose.lock);
+      model.position.y = -(pose.drop * (1 - run * 0.5) + Math.abs(Math.cos(st8.phase)) * 0.03 * run);
+      // body: lean forward over bent knees, turn the shoulders with the swing
+      pitch(bones.pelvis, pose.lean * 0.35);
+      twist(bones.spine_01, R(pose.yaw) * 0.35); pitch(bones.spine_01, pose.lean * 0.35);
+      twist(bones.spine_02, R(pose.yaw) * 0.35); pitch(bones.spine_02, pose.lean * 0.3);
+      twist(bones.spine_03, R(pose.yaw) * 0.3);
+      if (bones.Head) { pitch(bones.Head, -pose.lean * 0.8); twist(bones.Head, -R(pose.yaw) * 0.6); }
+      // legs: knees bend so the hips can drop while the feet stay under the body
+      const drop = Math.max(0.01, -model.position.y), th = Math.acos(Math.max(0.3, 1 - drop / 0.86));
+      for (const [thB, ca, ft, k] of [[bones.thigh_r, bones.calf_r, bones.foot_r, 1], [bones.thigh_l, bones.calf_l, bones.foot_l, -1]]) {
+        const a = s * k * 0.6 * run, lift = Math.max(0, -s * k) * 0.9 * run;
+        const out = (k === 1 ? rs : -rs) * pose.wide, fwd = pose.stagger * k * rs * 0.5 * (1 - run);
+        aim(thB, ca, D(out, -Math.cos(th + a * 0.3), Math.sin(th) * Math.cos(a) + Math.sin(a) + fwd));
+        aim(ca, ft, D(-out * 0.45, -Math.cos(th), -Math.sin(th) + Math.sin(a) * 0.4 - lift));
+        if (ft) aim(ft, ft.children.find((c) => c.isBone) || ft, D(0, -0.25, 1));
       }
-      // free (left) arm swings with the run
-      aim(bones.upperarm_l, bones.lowerarm_l, D(Lx(0.22), -0.95, 0.15 + s * 0.5 * m));
-      aim(bones.lowerarm_l, bones.hand_l, D(Lx(0.08), -0.4, 0.8));
-      // racket (right) arm
-      if (t >= 0) {
-        const a = Math.sin(t * Math.PI);
-        if (p.backhand) {
-          const ang = -0.9 + 2.4 * t; // across the body -> out to the right
-          aim(bones.upperarm_r, bones.lowerarm_r, D(R(Math.sin(ang)), -0.35 + 0.4 * a, Math.cos(ang) * 0.9));
-          aim(bones.lowerarm_r, bones.hand_r, D(R(Math.sin(ang + 0.3)), -0.1 + 0.3 * a, Math.cos(ang + 0.3)));
-        } else {
-          const ang = 2.3 - 2.9 * t; // racket back -> forward and across
-          aim(bones.upperarm_r, bones.lowerarm_r, D(R(Math.sin(ang)), -0.4 + 0.45 * a, Math.cos(ang)));
-          aim(bones.lowerarm_r, bones.hand_r, D(R(Math.sin(ang - 0.3)), -0.15 + 0.4 * a, Math.cos(ang - 0.3)));
-        }
-      } else {
-        aim(bones.upperarm_r, bones.lowerarm_r, D(R(0.3), -0.85, 0.35 - s * 0.2 * m));
-        aim(bones.lowerarm_r, bones.hand_r, D(R(0.15), -0.25, 1));
-      }
+      // arms: paddle arm from the stroke; the free arm balances (and pumps while running)
+      aim(bones.upperarm_r, bones.lowerarm_r, toV(pose.ua, v2.clone()));
+      aim(bones.lowerarm_r, bones.hand_r, toV(pose.la, v2.clone()));
+      const pump = s * 0.55 * run;
+      aim(bones.upperarm_l, bones.lowerarm_l, D(Lx(pose.ul[0]), pose.ul[1], pose.ul[2] + pump));
+      aim(bones.lowerarm_l, bones.hand_l, D(Lx(pose.ll[0]), pose.ll[1], pose.ll[2] + pump * 0.5));
+      const yaw = R(pose.yaw);
       // paddle in the right hand, along the forearm
       const hand = wp(bones.hand_r), elbow = wp(bones.lowerarm_r);
       v1.copy(hand).sub(elbow).normalize();
       root.worldToLocal(paddle.position.copy(hand).addScaledVector(v1, 0.05));
       // handle along the forearm, face standing up (its normal points sideways)
       const yAx = v1.applyQuaternion(rootQ.clone().invert()).normalize();
-      const zAx = new T.Vector3().crossVectors(yAx, D(0, 1, 0));
+      const zAx = new T.Vector3().crossVectors(yAx, Math.abs(yAx.y) > 0.85 ? D(0, 0, 1) : D(0, 1, 0));
       if (zAx.lengthSq() < 1e-4) zAx.set(1, 0, 0);
       zAx.normalize();
       const xAx = new T.Vector3().crossVectors(yAx, zAx).normalize();
       paddle.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(xAx, yAx, zAx));
+      if (pose.face) paddle.quaternion.premultiply(q.setFromAxisAngle(yAx, R(pose.face)));
       if (skirt) { root.worldToLocal(skirt.position.copy(wp(bones.pelvis))); skirt.position.y -= 0.05; skirt.rotation.y = yaw * 0.3; }
     },
   };
