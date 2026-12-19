@@ -1,11 +1,11 @@
-import { startGame, getGame, getInput, fxState, hooks, pause } from './main.js';
+import { startGame, getGame, getInput, fxState, hooks, pause, setView } from './main.js';
 import { SHOTS, costFor, clampPower } from './shots.js';
 import { LADDER_STAGES } from './ai.js';
 import { storage, DEFAULT_SETTINGS } from './storage.js';
 import * as audio from './audio.js';
 import { initTelegram } from './telegram.js';
 import { createFullscreen } from './fullscreen.js';
-import { CHARACTERS, charById, drawPerson } from './people.js';
+import { CHARACTERS, charById, drawPerson, OUTFITS, withOutfit } from './people.js';
 import { COURTS, courtById, drawCourtThumb } from './render.js';
 
 initTelegram(window, { onDeactivate: () => { if (getGame()) pause(true); } });
@@ -55,6 +55,7 @@ function renderSettings() {
   document.querySelectorAll('[data-sound]').forEach((b) => b.classList.toggle('on', (b.dataset.sound === '1') === settings.sound));
   $('ctlHint').textContent = HOW_TO;
   document.querySelectorAll('[data-fs]').forEach((b) => b.classList.toggle('on', (b.dataset.fs === '1') === !!settings.fullscreen));
+  document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === (settings.view === 'top' ? 'top' : 'cam')));
   renderPower();
 }
 const POWER_HINT = {
@@ -82,10 +83,10 @@ function charPicker(el, key) {
   for (const ch of CHARACTERS) {
     const b = document.createElement('button');
     b.innerHTML = `<span></span><small></small>`;
-    b.querySelector('span').textContent = ch.name; b.querySelector('small').textContent = ch.tag.split(' · ')[1] || '';
+    b.querySelector('span').textContent = ch.name; b.querySelector('small').textContent = ch.tag.split(' · ')[0] || '';
     b.dataset.id = ch.id; b.setAttribute('aria-label', `${ch.name}, ${ch.tag}`);
     thumb(b, 80, 96, (ctx) => drawPerson(ctx, 40, 90, 84, { x: 0, y: 0, swing: 0 }, ch, false));
-    b.addEventListener('click', () => { settings[key] = ch.id; save(); renderPicks(); });
+    b.addEventListener('click', () => { settings[key] = ch.id; save(); buildOutfits(); renderPicks(); });
     el.append(b);
   }
 }
@@ -101,14 +102,28 @@ function courtPicker(el) {
     el.append(b);
   }
 }
+/** Clothes cards, each showing the chosen character wearing them. */
+function outfitPicker(el, charKey, key) {
+  el.innerHTML = '';
+  const ch = charById(settings[charKey]);
+  for (const o of OUTFITS) {
+    const b = document.createElement('button');
+    b.innerHTML = '<span></span>'; b.querySelector('span').textContent = o.name;
+    b.dataset.id = o.id; b.setAttribute('aria-label', `Quần áo ${o.name}`);
+    thumb(b, 80, 96, (ctx) => drawPerson(ctx, 40, 90, 84, { x: 0, y: 0, swing: 0 }, withOutfit(ch, o.id), false));
+    b.addEventListener('click', () => { settings[key] = o.id; save(); renderPicks(); });
+    el.append(b);
+  }
+}
+const buildOutfits = () => { outfitPicker($('pickOutfit'), 'char', 'outfit'); outfitPicker($('pickOppOutfit'), 'opp', 'oppOutfit'); };
 let picksBuilt = false;
 function renderPicks() {
-  if (!picksBuilt) { charPicker($('pickP'), 'char'); charPicker($('pickA'), 'opp'); courtPicker($('pickCourt')); picksBuilt = true; }
-  for (const [id, key] of [['pickP', 'char'], ['pickA', 'opp'], ['pickCourt', 'court']]) {
+  if (!picksBuilt) { charPicker($('pickP'), 'char'); charPicker($('pickA'), 'opp'); courtPicker($('pickCourt')); buildOutfits(); picksBuilt = true; }
+  for (const [id, key] of [['pickP', 'char'], ['pickA', 'opp'], ['pickCourt', 'court'], ['pickOutfit', 'outfit'], ['pickOppOutfit', 'oppOutfit']]) {
     $(id).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.id === settings[key]));
   }
 }
-const applyLooks = () => { fxState.chars = { P: settings.char, A: settings.opp }; fxState.court = settings.court; };
+const applyLooks = () => { fxState.chars = { P: settings.char, A: settings.opp }; fxState.outfits = { P: settings.outfit, A: settings.oppOutfit }; fxState.court = settings.court; fxState.view = settings.view === 'top' ? 'top' : 'cam'; };
 applyLooks();
 
 function begin(opts) {
@@ -134,6 +149,7 @@ document.querySelectorAll('[data-level]').forEach((b) => b.addEventListener('cli
   begin({ mode: 'ai', level: settings.level });
 }));
 document.querySelectorAll('[data-sound]').forEach((b) => b.addEventListener('click', () => { settings.sound = b.dataset.sound === '1'; audio.setMuted(!settings.sound); save(); renderSettings(); }));
+document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => { settings.view = b.dataset.view; save(); setView(settings.view); renderSettings(); }));
 document.querySelectorAll('[data-fs]').forEach((b) => b.addEventListener('click', () => { settings.fullscreen = b.dataset.fs === '1'; save(); renderSettings(); }));
 document.querySelectorAll('[data-power]').forEach((b) => b.addEventListener('click', () => {
   settings.power = clampPower(b.dataset.power); save(); getGame()?.setPower(settings.power); renderPower();

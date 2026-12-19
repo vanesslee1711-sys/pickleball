@@ -16,7 +16,7 @@
   <div class="mid"><button id="pauseBtn" aria-label="Tạm dừng">II</button><button id="fsBtn" aria-label="Toàn màn hình" hidden>⛶</button></div>
   <div class="score"><small id="nA">Máy</small><span class="a" id="sA">0</span></div>
 </header>
-<div id="wrap"><canvas id="c"></canvas></div>
+<div id="wrap"><canvas id="c3" hidden></canvas><canvas id="c"></canvas></div>
 <div class="shots" id="shotsP" hidden></div>
 
 <section class="screen" id="menu">
@@ -37,10 +37,14 @@
 </section>
 <section class="screen" id="chon" hidden>
   <h2>Nhân vật &amp; sân</h2>
-  <p class="label">Nhân vật của bạn</p>
+  <p class="label">Nhân vật của bạn (nữ hoặc nam)</p>
   <div class="pick" id="pickP"></div>
+  <p class="label">Quần áo của bạn</p>
+  <div class="pick" id="pickOutfit"></div>
   <p class="label">Đối thủ (máy hoặc người thứ 2)</p>
   <div class="pick" id="pickA"></div>
+  <p class="label">Quần áo đối thủ</p>
+  <div class="pick" id="pickOppOutfit"></div>
   <p class="label">Sân thi đấu</p>
   <div class="pick pick3" id="pickCourt"></div>
   <button class="big" data-go="menu">Xong</button>
@@ -52,6 +56,8 @@
   <p class="label">Lực đánh</p>
   <div class="seg seg5"><button data-power="1">Rất nhẹ</button><button data-power="2">Nhẹ</button><button data-power="3">Vừa</button><button data-power="4">Mạnh</button><button data-power="5">Rất mạnh</button></div>
   <p class="hint" data-power-hint></p>
+  <p class="label">Góc nhìn</p>
+  <div class="seg"><button data-view="cam">Sau lưng</button><button data-view="top">Từ trên xuống</button></div>
   <p class="label" data-fs-only>Toàn màn hình khi chơi</p>
   <div class="seg" data-fs-only><button data-fs="1">Bật</button><button data-fs="0">Tắt</button></div>
   <p class="label">Âm thanh</p>

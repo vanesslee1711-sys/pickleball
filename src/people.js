@@ -25,6 +25,32 @@ export const CHARACTERS = [
 ];
 export const charById = (id) => CHARACTERS.find((c) => c.id === id) || CHARACTERS[0];
 
+/**
+ * Clothes you can put on any character. Skirts and crop tops are for the women's build;
+ * on a man's build they become shorts and a tank top.
+ */
+export const OUTFITS = [
+  { id: 'goc', name: 'Đồ gốc' },
+  { id: 'do', name: 'Đỏ thi đấu', top: 'tee', shirt: '#e0262f', shirtDark: '#a5151c', bottom: 'shorts', shorts: '#1b1b1f', shortsDark: '#000000' },
+  { id: 'trang', name: 'Trắng', top: 'tee', shirt: '#f7f7f7', shirtDark: '#cdd2d8', bottom: 'shorts', shorts: '#1f3b73', shortsDark: '#132550' },
+  { id: 'xanh', name: 'Xanh biển', top: 'tank', shirt: '#2f6fb5', shirtDark: '#1f4f86', bottom: 'shorts', shorts: '#ffffff', shortsDark: '#d9dde3' },
+  { id: 'den', name: 'Đen cam', top: 'tank', shirt: '#22252b', shirtDark: '#0f1115', bottom: 'shorts', shorts: '#ff7a2f', shortsDark: '#c85414' },
+  { id: 'hong', name: 'Hồng váy', top: 'crop', shirt: '#ff4f8b', shirtDark: '#d12f69', bottom: 'skirt', shorts: '#ffffff', shortsDark: '#d9dde3' },
+  { id: 'tim', name: 'Tím váy', top: 'tank', shirt: '#8a5cf0', shirtDark: '#6236c9', bottom: 'skirt', shorts: '#f4f0ff', shortsDark: '#d4cbef' },
+  { id: 'chanh', name: 'Xanh chanh', top: 'tee', shirt: '#c6f432', shirtDark: '#94bf16', bottom: 'skirt', shorts: '#20242c', shortsDark: '#0f1217' },
+];
+export const outfitById = (id) => OUTFITS.find((o) => o.id === id) || OUTFITS[0];
+/** A character wearing an outfit ('goc' = their own clothes). */
+export function withOutfit(ch, id) {
+  const o = outfitById(id);
+  if (o.id === 'goc') return ch;
+  const { id: _i, name: _n, ...clothes } = o;
+  const look = { ...ch, ...clothes };
+  if (ch.build === 'm') { if (look.bottom === 'skirt') look.bottom = 'shorts'; if (look.top === 'crop') look.top = 'tank'; }
+  if (look.wrist) look.wrist = look.shirt;
+  return look;
+}
+
 /** Default looks: you play Linh, the computer plays Khang. */
 export const LOOKS = { P: CHARACTERS[0], A: CHARACTERS[2] };
 
@@ -112,7 +138,7 @@ function hair(ctx, hx, headY, headR, look, facingUp, w, moving) {
 export function drawPerson(ctx, x, y, H, p, look, facingUp) {
   const w = stride(p), moving = Math.min(1, w.speed / 2.5);
   const step = Math.sin(w.phase) * moving, bob = Math.abs(Math.cos(w.phase)) * moving * H * 0.02;
-  const swingT = p.swing > 0 ? 1 - p.swing / 0.25 : -1;           // 0..1 during a swing
+  const swingT = p.swing > 0 ? 1 - Math.min(1, p.swing / 0.32) : -1;           // 0..1 during a swing
   const f = look.build === 'f';
   const lw = Math.max(2, H * (f ? 0.072 : 0.085));                   // limb thickness
   const hipY = y - H * 0.47 - bob, waistY = y - H * (f ? 0.6 : 0.58) - bob, shY = y - H * 0.78 - bob;
@@ -166,8 +192,8 @@ export function drawPerson(ctx, x, y, H, p, look, facingUp) {
   let armAng, padAng;
   if (swingT >= 0) {
     const a = Math.sin(swingT * Math.PI);
-    armAng = side * (0.5 + 1.9 * a);                       // radians from straight down
-    padAng = armAng + side * 0.3;
+    if (p.backhand) { armAng = side * (0.5 - 2.3 * a); padAng = armAng - side * 0.4; } // across the body
+    else { armAng = side * (0.5 + 1.9 * a); padAng = armAng + side * 0.3; }           // radians from straight down
   } else {
     armAng = side * (0.55 + step * 0.15);
     padAng = armAng + side * 0.35;

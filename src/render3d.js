@@ -1,0 +1,361 @@
+// Real 3D view (three.js, WebGL): court, net, ball, people with shadows and a
+// camera low behind your player. The 2D canvas on top still draws the HUD and buttons.
+// Court coordinates (x 0..6.1 left→right, y 0 far .. 13.41 near, z up) map to
+// three.js as X = x - 3.05, Y = z, Z = y - NET (near side is +Z, toward the camera).
+import * as T from './vendor/three.js';
+import { COURT } from './court.js';
+import { aimPreview } from './controls.js';
+import { stepBall } from './physics.js';
+import { createPerson, loadModels } from './person3d.js';
+
+const CX = COURT.W / 2;
+const V = (x, y, z = 0) => new T.Vector3(x - CX, z, y - COURT.NET);
+
+function canvasTex(w, h, paint) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  paint(c.getContext('2d'), w, h);
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+const mat = (color, o = {}) => new T.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, ...o });
+
+// Fine grain like a real acrylic court (sand mixed into the paint), so surfaces don't look flat.
+let gritTex = null;
+function grit() {
+  if (gritTex) return gritTex;
+  gritTex = canvasTex(512, 512, (c, w, h) => {
+    const img = c.createImageData(w, h);
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < w * h; i++) {
+      const v = 222 + rnd() * 33 - (rnd() < 0.02 ? 28 : 0);
+      img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255;
+    }
+    c.putImageData(img, 0, 0);
+    // soft wear patches
+    for (let i = 0; i < 40; i++) {
+      const x = rnd() * w, y = rnd() * h, r = 20 + rnd() * 60, g = c.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, `rgba(255,255,255,${0.05 + rnd() * 0.06})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+  });
+  gritTex.wrapS = gritTex.wrapT = T.RepeatWrapping; gritTex.repeat.set(6, 6);
+  return gritTex;
+}
+const surface = (color) => mat(color, { map: grit(), roughness: 0.92 });
+
+/** Photo surroundings (Poly Haven, CC0) projected onto the ground around the court. */
+const SCENES = {
+  park: { file: 'park', height: 1.7, rot: 0, env: 0.9, sun: [-6, 14, 6] },
+  beach: { file: 'beach', height: 1.7, rot: 0, env: 1.0, sun: [4, 14, -8] },
+  arena: { file: 'arena', height: 3.6, rot: 1.57, env: 1.1, sun: [-2, 16, 3] },
+};
+const panoCache = {};
+function loadPano(id) {
+  if (!panoCache[id]) panoCache[id] = new Promise((ok, fail) => new T.TextureLoader().load(`src/assets/scenes/${SCENES[id].file}.webp`, (t) => {
+    t.colorSpace = T.SRGBColorSpace; t.mapping = T.EquirectangularReflectionMapping; ok(t);
+  }, undefined, fail));
+  return panoCache[id];
+}
+
+/** A flat rectangle on the ground between court points (x0,y0)-(x1,y1). */
+function groundRect(x0, y0, x1, y1, material, lift = 0) {
+  const m = new T.Mesh(new T.PlaneGeometry(Math.abs(x1 - x0), Math.abs(y1 - y0)), material);
+  m.rotation.x = -Math.PI / 2;
+  m.position.copy(V((x0 + x1) / 2, (y0 + y1) / 2, lift));
+  m.receiveShadow = true;
+  return m;
+}
+
+function buildCourt(theme) {
+  const g = new T.Group();
+  g.add(groundRect(-3, -4, COURT.W + 3, COURT.L + 4.2, surface(theme.apron), 0.0));
+  g.add(groundRect(0, 0, COURT.W, COURT.L, surface(theme.court), 0.006));
+  g.add(groundRect(0, COURT.NET - COURT.KITCHEN, COURT.W, COURT.NET + COURT.KITCHEN, surface(theme.kitchen), 0.012));
+  const white = mat('#ffffff', { roughness: 0.6 }), lw = 0.05;
+  const line = (x0, y0, x1, y1) => g.add(groundRect(x0 - (x0 === x1 ? lw / 2 : 0), y0 - (y0 === y1 ? lw / 2 : 0), x1 + (x0 === x1 ? lw / 2 : 0), y1 + (y0 === y1 ? lw / 2 : 0), white, 0.018));
+  line(0, 0, COURT.W, 0); line(0, COURT.L, COURT.W, COURT.L); line(0, 0, 0, COURT.L); line(COURT.W, 0, COURT.W, COURT.L);
+  line(0, COURT.NET - COURT.KITCHEN, COURT.W, COURT.NET - COURT.KITCHEN); line(0, COURT.NET + COURT.KITCHEN, COURT.W, COURT.NET + COURT.KITCHEN);
+  line(CX, 0, CX, COURT.NET - COURT.KITCHEN); line(CX, COURT.NET + COURT.KITCHEN, CX, COURT.L);
+  // net: posts, see-through mesh, white tape
+  const x0 = -0.35, x1 = COURT.W + 0.35, H = COURT.NET_H;
+  const meshTex = canvasTex(256, 64, (c, w, h) => {
+    c.clearRect(0, 0, w, h); c.strokeStyle = 'rgba(20,20,24,.9)'; c.lineWidth = 2;
+    for (let x = 0; x <= w; x += 8) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, h); c.stroke(); }
+    for (let y = 0; y <= h; y += 8) { c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke(); }
+  });
+  meshTex.wrapS = meshTex.wrapT = T.RepeatWrapping; meshTex.repeat.set(10, 1.6);
+  const netM = new T.Mesh(new T.PlaneGeometry(x1 - x0, H - 0.06), new T.MeshStandardMaterial({ map: meshTex, transparent: true, side: T.DoubleSide, alphaTest: 0.2 }));
+  netM.position.copy(V(CX, COURT.NET, (H - 0.06) / 2)); netM.castShadow = true; g.add(netM);
+  const tape = new T.Mesh(new T.BoxGeometry(x1 - x0, 0.06, 0.03), mat('#f4f4f4'));
+  tape.position.copy(V(CX, COURT.NET, H - 0.03)); tape.castShadow = true; g.add(tape);
+  for (const x of [x0, x1]) {
+    const post = new T.Mesh(new T.CylinderGeometry(0.035, 0.035, H + 0.05, 12), mat('#2b2b2b', { metalness: 0.4, roughness: 0.4 }));
+    post.position.copy(V(x, COURT.NET, (H + 0.05) / 2)); post.castShadow = true; g.add(post);
+  }
+  return g;
+}
+
+function banner() {
+  const b = new T.Mesh(new T.PlaneGeometry(7, 0.9), new T.MeshStandardMaterial({ roughness: 0.8, map: canvasTex(1024, 128, (c, w, h) => {
+    c.fillStyle = '#16324f'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffd23f'; c.fillRect(0, h - 10, w, 10);
+    c.fillStyle = '#fff'; c.font = '800 78px "Baloo 2", system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('PICKLEBALL THƯ GIÃN', w / 2, h / 2);
+  }) }));
+  b.castShadow = true;
+  return b;
+}
+
+/** Chain-link fence panel between two court points, `h` metres tall, with posts. */
+function fence(g, x0, y0, x1, y1, h) {
+  const len = Math.hypot(x1 - x0, y1 - y0);
+  if (!fence.tex) {
+    fence.tex = canvasTex(64, 64, (c, w, hh) => {
+      c.clearRect(0, 0, w, hh); c.strokeStyle = 'rgba(70,78,74,1)'; c.lineWidth = 3;
+      c.beginPath(); c.moveTo(0, 0); c.lineTo(w, hh); c.moveTo(w, 0); c.lineTo(0, hh); c.stroke();
+    });
+    fence.tex.wrapS = fence.tex.wrapT = T.RepeatWrapping;
+  }
+  const tex = fence.tex.clone(); tex.repeat.set(len / 0.06, h / 0.06); tex.needsUpdate = true;
+  const panel = new T.Mesh(new T.PlaneGeometry(len, h), new T.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.35, side: T.DoubleSide, metalness: 0.5, roughness: 0.5 }));
+  panel.position.copy(V((x0 + x1) / 2, (y0 + y1) / 2, h / 2));
+  panel.rotation.y = -Math.atan2(y1 - y0, x1 - x0);
+  g.add(panel);
+  const postM = mat('#3d4542', { metalness: 0.6, roughness: 0.45 }), n = Math.max(1, Math.round(len / 3));
+  for (let i = 0; i <= n; i++) {
+    const p = new T.Mesh(new T.CylinderGeometry(0.035, 0.035, h, 8), postM);
+    p.position.copy(V(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, h / 2)); p.castShadow = true; g.add(p);
+  }
+  const rail = new T.Mesh(new T.CylinderGeometry(0.025, 0.025, len, 8), postM);
+  rail.rotation.z = Math.PI / 2; rail.rotation.y = panel.rotation.y;
+  rail.position.copy(V((x0 + x1) / 2, (y0 + y1) / 2, h)); g.add(rail);
+}
+
+function buildPhotoSurround(theme, pano) {
+  const g = new T.Group(), sc = SCENES[theme.id];
+  const sky = new T.GroundedSkybox(pano, sc.height, 90, 96);
+  sky.material.toneMapped = false; sky.material.fog = false;
+  sky.position.set(0, sc.height - 0.04, 0); sky.rotation.y = sc.rot; sky.renderOrder = -1; sky.name = 'photoSky';
+  g.add(sky);
+  // catch player and net shadows on the photo ground beyond the court
+  const catcher = groundRect(-40, -40, COURT.W + 40, COURT.L + 40, new T.ShadowMaterial({ opacity: 0.3 }), -0.01);
+  g.add(catcher);
+  if (theme.id === 'park') {
+    const fy0 = -4, fy1 = COURT.L + 4.2, fx0 = -3, fx1 = COURT.W + 3;
+    fence(g, fx0, fy0, fx1, fy0, 3); fence(g, fx0, fy0, fx0, fy1, 3); fence(g, fx1, fy0, fx1, fy1, 3);
+    const b = banner(); b.position.copy(V(CX, fy0 + 0.05, 1.1)); g.add(b);
+  } else {
+    const b = banner(); b.position.copy(V(CX, -3.6, 0.45)); g.add(b);
+    const legM = mat('#2b2b2b');
+    for (const dx of [-3.3, 3.3]) { const l = new T.Mesh(new T.BoxGeometry(0.05, 0.9, 0.05), legM); l.position.copy(V(CX + dx, -3.62, 0.45)); g.add(l); }
+  }
+  return g;
+}
+
+function buildSurround(theme) {
+  const g = new T.Group();
+  const groundCol = theme.id === 'beach' ? '#ecd39c' : theme.id === 'arena' ? '#a8713e' : '#3f9a5c';
+  g.add(groundRect(-60, -70, 66, 60, mat(groundCol), -0.03));
+  // banner with the court name behind the far baseline
+  const banner = new T.Mesh(new T.PlaneGeometry(7, 0.9), new T.MeshBasicMaterial({ map: canvasTex(1024, 128, (c, w, h) => {
+    c.fillStyle = '#16324f'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffd23f'; c.fillRect(0, h - 10, w, 10);
+    c.fillStyle = '#fff'; c.font = '800 78px "Baloo 2", system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('PICKLEBALL THƯ GIÃN', w / 2, h / 2);
+  }) }));
+  banner.position.copy(V(CX, -3.1, 0.45)); g.add(banner);
+  if (theme.id === 'arena') {
+    const crowd = canvasTex(1024, 256, (c, w, h) => {
+      c.fillStyle = '#1b1636'; c.fillRect(0, 0, w, h);
+      const tones = ['#e8b48a', '#c98d62', '#7d5236', '#f1c9a5'], shirts = ['#e8553a', '#2f6fb5', '#ffd23f', '#ffffff', '#5fe08f', '#a99cff'];
+      for (let r = 0; r < 9; r++) for (let i = 0; i < 64; i++) {
+        const x = i * 16 + (r % 2) * 8 + 4, y = 14 + r * 27;
+        c.fillStyle = shirts[(i * 7 + r * 3) % shirts.length]; c.fillRect(x - 5, y + 5, 10, 10);
+        c.fillStyle = tones[(i + r) % 4]; c.beginPath(); c.arc(x, y, 5, 0, 7); c.fill();
+      }
+    });
+    crowd.wrapS = T.RepeatWrapping; crowd.repeat.set(3, 1);
+    const stand = (w, x, y, ry) => {
+      const s = new T.Mesh(new T.PlaneGeometry(w, 6), new T.MeshBasicMaterial({ map: crowd }));
+      s.position.copy(V(x, y, 3.4)); s.rotation.y = ry; s.rotation.x = ry ? 0 : -0.35; g.add(s);
+    };
+    stand(40, CX, -8, 0); stand(30, -7, 6, Math.PI / 2 * 0.98); stand(30, COURT.W + 7, 6, -Math.PI / 2 * 0.98);
+    for (let i = -3; i <= 3; i++) { const l = new T.Mesh(new T.SphereGeometry(0.25, 10, 8), new T.MeshBasicMaterial({ color: '#fffbe0' })); l.position.copy(V(CX + i * 4, -8, 8)); g.add(l); }
+  } else if (theme.id === 'beach') {
+    const sea = new T.Mesh(new T.PlaneGeometry(400, 120), mat('#1b8fc7', { roughness: 0.3, metalness: 0.1 }));
+    sea.rotation.x = -Math.PI / 2; sea.position.copy(V(CX, -80, 0.02)); g.add(sea);
+    for (const [x, y, c] of [[-4.5, 2, '#ff5d73'], [COURT.W + 4.5, 5, '#ffd23f'], [-5, 11, '#3ec1ff'], [COURT.W + 5, -1, '#ff9f1c']]) {
+      const pole = new T.Mesh(new T.CylinderGeometry(0.04, 0.04, 2.3), mat('#eeeeee')); pole.position.copy(V(x, y, 1.15)); pole.castShadow = true; g.add(pole);
+      const top = new T.Mesh(new T.ConeGeometry(1.3, 0.5, 12), mat(c)); top.position.copy(V(x, y, 2.3)); top.castShadow = true; g.add(top);
+    }
+  } else {
+    const trunk = mat('#6b4a2b'), leaf = [mat('#2d7a44'), mat('#3c9a57'), mat('#25703f')];
+    for (let i = 0; i < 26; i++) {
+      const side = i % 2 ? -1 : 1, x = side > 0 ? COURT.W + 4 + (i * 1.7) % 6 : -4 - (i * 2.3) % 6, y = -9 + (i * 5.3) % 26;
+      const t = new T.Mesh(new T.CylinderGeometry(0.15, 0.22, 2), trunk); t.position.copy(V(x, y, 1)); t.castShadow = true; g.add(t);
+      const c = new T.Mesh(new T.SphereGeometry(1.3 + (i % 3) * 0.3, 12, 10), leaf[i % 3]); c.position.copy(V(x, y, 2.8)); c.castShadow = true; g.add(c);
+    }
+    for (let i = 0; i < 14; i++) { const c = new T.Mesh(new T.SphereGeometry(3, 12, 10), leaf[i % 3]); c.position.copy(V(-25 + i * 4.5, -16 - (i % 3), 2)); g.add(c); }
+  }
+  return g;
+}
+
+function skyTexture(theme) {
+  return canvasTex(4, 256, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, 0, h);
+    if (theme.id === 'arena') { g.addColorStop(0, '#07060f'); g.addColorStop(1, '#2a1f4a'); }
+    else { g.addColorStop(0, '#4fa6e6'); g.addColorStop(1, '#d4efff'); }
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+  });
+}
+
+/** Camera behind your baseline: height, distance back, where it looks (court Z), field of view. */
+export const CAM3 = { portrait: { fov: 60, up: 3.6, back: 5.6, look: -2.6 }, wide: { fov: 44, up: 3.0, back: 5.0, look: -2.2 } };
+
+export function createRenderer3D(canvas) {
+  let renderer;
+  try { renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false }); } catch { return null; }
+  if (!renderer.getContext()) return null;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap;
+  renderer.outputColorSpace = T.SRGBColorSpace; renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+  const scene = new T.Scene();
+  const camera = new T.PerspectiveCamera(60, 1, 0.3, 300);
+  const hemi = new T.HemisphereLight('#dff1ff', '#4a5a3a', 1.1); scene.add(hemi);
+  const sun = new T.DirectionalLight('#fff3dd', 2.4);
+  sun.position.set(-6, 14, 6); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 13, bottom: -13, near: 1, far: 40 });
+  sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
+  scene.add(sun); scene.add(sun.target);
+
+  const ball = new T.Mesh(new T.SphereGeometry(0.06, 20, 14), mat('#f5e03b', { roughness: 0.5, emissive: '#3a3200' }));
+  ball.castShadow = true; scene.add(ball);
+  const ring = new T.Mesh(new T.RingGeometry(0.42, 0.55, 40), new T.MeshBasicMaterial({ color: '#7dffb0', transparent: true, opacity: 0.85, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; scene.add(ring);
+  const fill = new T.Mesh(new T.CircleGeometry(0.42, 40), new T.MeshBasicMaterial({ color: '#62efa0', transparent: true, opacity: 0.18, depthWrite: false }));
+  fill.rotation.x = -Math.PI / 2; scene.add(fill);
+  const aim = new T.Mesh(new T.RingGeometry(0.2, 0.28, 32), new T.MeshBasicMaterial({ color: '#7dffb0', transparent: true, depthWrite: false }));
+  aim.rotation.x = -Math.PI / 2; scene.add(aim);
+  const kitchenGlow = [0, 1].map(() => { const m = groundRect(0, 0, COURT.W, COURT.KITCHEN, new T.MeshBasicMaterial({ color: '#ffd640', transparent: true, opacity: 0.28, depthWrite: false }), 0.02); scene.add(m); return m; });
+
+  let world = null, themeId = null, W = 1, H = 1, camX = 0;
+  const people = { P: null, A: null }, lookKey = { P: '', A: '' };
+  loadModels().then(() => { lookKey.P = lookKey.A = ''; }).catch(() => {});
+
+  const pmrem = new T.PMREMGenerator(renderer), envCache = {};
+  function setTheme(theme) {
+    if (themeId === theme.id) return;
+    if (world) scene.remove(world);
+    world = new T.Group(); world.add(buildSurround(theme)); world.add(buildCourt(theme)); scene.add(world);
+    scene.background = skyTexture(theme); scene.environment = null;
+    scene.fog = new T.Fog(theme.id === 'arena' ? '#14102a' : '#cfe8f7', 40, 140);
+    hemi.intensity = theme.id === 'arena' ? 0.8 : 1.1;
+    themeId = theme.id;
+    const id = theme.id;
+    if (SCENES[id]) loadPano(id).then((pano) => {
+      if (themeId !== id) return;
+      scene.remove(world);
+      world = new T.Group(); world.add(buildPhotoSurround(theme, pano)); world.add(buildCourt(theme)); scene.add(world);
+      envCache[id] ||= pmrem.fromEquirectangular(pano).texture;
+      scene.environment = envCache[id]; scene.environmentIntensity = SCENES[id].env;
+      scene.environmentRotation.y = scene.backgroundRotation.y = SCENES[id].rot;
+      scene.background = pano; scene.fog = null;
+      hemi.intensity = 0.35;
+      sun.position.set(...SCENES[id].sun); sun.intensity = id === 'arena' ? 1.2 : 2.6;
+    }).catch(() => {});
+  }
+  function setLook(side, look, key) {
+    if (lookKey[side] === key) return;
+    if (people[side]) scene.remove(people[side].root);
+    people[side] = createPerson(look);
+    scene.add(people[side].root);
+    lookKey[side] = key;
+  }
+
+  function placeCamera(game, dt) {
+    const target = (game.players.P.x - CX) * 0.9; // keep your player in view
+    camX += (target - camX) * Math.min(1, dt * 6);
+    const aspect = W / H, c = aspect < 1 ? CAM3.portrait : CAM3.wide;
+    camera.fov = c.fov; camera.aspect = aspect;
+    camera.position.set(camX, c.up, COURT.L - COURT.NET + c.back);
+    camera.lookAt(camX * 0.5, 0, c.look);
+    camera.updateProjectionMatrix();
+  }
+
+  // the ball's flight: a dotted arc to where it will land, and a mark on the spot
+  const dots = new T.InstancedMesh(new T.SphereGeometry(0.025, 8, 6), new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.75, depthWrite: false }), 60);
+  dots.frustumCulled = false; scene.add(dots);
+  const land = new T.Group();
+  const landRing = new T.Mesh(new T.RingGeometry(0.13, 0.19, 32), new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthWrite: false }));
+  const landDot = new T.Mesh(new T.CircleGeometry(0.06, 20), new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthWrite: false }));
+  for (const m of [landRing, landDot]) { m.rotation.x = -Math.PI / 2; land.add(m); }
+  scene.add(land);
+  let pathKey = '';
+  const m4 = new T.Matrix4();
+  function flightPath(game) {
+    const b = game.ball, flying = (game.phase === 'rally' || game.phase === 'point') && b.z > 0.02 && game.lastHitter;
+    if (!flying || game.phase === 'point') { dots.count = 0; land.visible = false; pathKey = ''; return; }
+    const key = `${game.lastHitter}|${game.rallyHits}|${game.bounces}`;
+    if (key !== pathKey) { // recompute once per hit / bounce
+      pathKey = key;
+      const c = { ...b }, pts = [];
+      for (let i = 0; i < 400; i++) {
+        const r = stepBall(c, 1 / 120);
+        if (i % 4 === 0) pts.push([c.x, c.y, c.z]);
+        if (r.bounced || r.net) break;
+      }
+      land.userData = { x: c.x, y: c.y, pts };
+      const out = c.x < 0 || c.x > COURT.W || c.y < 0 || c.y > COURT.L;
+      const col = out ? '#ff5a4e' : '#ffffff';
+      landRing.material.color.set(col); landDot.material.color.set(col); dots.material.color.set(col);
+    }
+    const { x, y, pts } = land.userData;
+    land.visible = true; land.position.copy(V(x, y, 0.03));
+    land.scale.setScalar(1 + 0.12 * Math.sin(performance.now() / 120));
+    // only the part of the arc still ahead of the ball
+    let n = 0;
+    for (const p of pts) {
+      if ((b.vy > 0 ? p[1] < b.y : p[1] > b.y)) continue;
+      if (n >= 60) break;
+      m4.makeTranslation(p[0] - CX, p[2], p[1] - COURT.NET); dots.setMatrixAt(n++, m4);
+    }
+    dots.count = n; dots.instanceMatrix.needsUpdate = true;
+  }
+
+  const tmp = new T.Vector3();
+  return {
+    isGL: true,
+    resize(w, h, dpr) { W = w; H = h; renderer.setPixelRatio(Math.min(dpr, 2)); renderer.setSize(w, h, false); },
+    /** Court point -> CSS px on the canvas, plus px per metre there. */
+    project(x, y, z = 0) {
+      tmp.copy(V(x, y, z)).project(camera);
+      const d = camera.position.distanceTo(V(x, y, z));
+      const k = H / (2 * Math.tan((camera.fov * Math.PI) / 360) * d);
+      return [(tmp.x + 1) / 2 * W, (1 - tmp.y) / 2 * H, k];
+    },
+    /** debug: turn the photo surroundings (radians) */
+    debugRot(r) { const sky = world?.getObjectByName('photoSky'); if (sky) sky.rotation.y = r; scene.environmentRotation.y = scene.backgroundRotation.y = r; },
+    draw(game, fx, dt, looks, theme) {
+      setTheme(theme);
+      setLook('P', looks.P, looks.keyP); setLook('A', looks.A, looks.keyA);
+      placeCamera(game, dt);
+      for (const side of ['P', 'A']) people[side].update(game.players[side], side, game, dt);
+      const b = game.ball; ball.position.copy(V(b.x, b.y, Math.max(0.06, b.z)));
+      ball.visible = game.phase !== 'end';
+      // the circle to run into and the aim marker
+      const sp = game.spot, p = game.players.P;
+      const show = game.phase === 'rally' && sp && sp.side === 'P' && game.lastHitter !== 'P';
+      ring.visible = fill.visible = !!show; aim.visible = !!(show && p.queued);
+      if (show) {
+        const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160), inside = Math.hypot(p.x - sp.x, p.y - sp.y) < 0.5;
+        ring.position.copy(V(sp.x, sp.y, 0.026)); fill.position.copy(V(sp.x, sp.y, 0.024));
+        ring.material.opacity = inside ? 1 : 0.55 + 0.45 * pulse; fill.material.opacity = inside ? 0.35 : 0.15;
+        if (p.queued) { const t = aimPreview(game, 'P', p.aim); aim.position.copy(V(t.x, t.y, 0.028)); aim.material.color.set(p.locked ? '#ffffff' : '#7dffb0'); }
+      }
+      const inK = (pl) => Math.abs(pl.y - COURT.NET) <= COURT.KITCHEN;
+      kitchenGlow[0].visible = inK(game.players.P); kitchenGlow[0].position.copy(V(CX, COURT.NET + COURT.KITCHEN / 2, 0.02));
+      kitchenGlow[1].visible = inK(game.players.A); kitchenGlow[1].position.copy(V(CX, COURT.NET - COURT.KITCHEN / 2, 0.02));
+      flightPath(game);
+      renderer.render(scene, camera);
+    },
+  };
+}

@@ -1,0 +1,5 @@
+Panoramas from Poly Haven (https://polyhaven.com), CC0 1.0 (public domain):
+- park.webp  = "Netball Court"
+- beach.webp = "Spiaggia di Mondello"
+- arena.webp = "Events Hall Interior"
+Resized to 4096x2048 and converted to WebP.
