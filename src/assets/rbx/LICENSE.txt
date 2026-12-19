@@ -1,5 +1,6 @@
 Microsoft Rocketbox avatars (https://github.com/microsoft/Microsoft-Rocketbox), converted to glTF/WebP and trimmed for this game:
-bodies f021 (female sport) and m021 (male sport); faces and hair f003 (Linh), f012 (Mai), m024 (Khang), m017 (Tuấn).
+bodies f021 (female sport) and m021 (male sport); faces and hair Female_Adult_08 (Linh), Sports_Female_02 (Mai), Female_Adult_05 (Vy),
+Female_Adult_01 (Thảo), Male_Adult_10 (Khang), Male_Adult_09 (Tuấn), Male_Adult_06 (Minh), Sports_Male_04 (Nam).
 
 MIT License
 

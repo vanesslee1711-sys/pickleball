@@ -85,7 +85,10 @@ function charPicker(el, key) {
     b.innerHTML = `<span></span><small></small>`;
     b.querySelector('span').textContent = ch.name; b.querySelector('small').textContent = ch.tag.split(' · ')[0] || '';
     b.dataset.id = ch.id; b.setAttribute('aria-label', `${ch.name}, ${ch.tag}`);
-    thumb(b, 80, 96, (ctx) => drawPerson(ctx, 40, 90, 84, { x: 0, y: 0, swing: 0 }, ch, false));
+    // a portrait of the real 3D face; the drawn figure if the picture can't load
+    const img = new Image(); img.alt = ''; img.src = `src/assets/rbx/face_${ch.id}.webp`;
+    img.onerror = () => { img.remove(); thumb(b, 80, 96, (ctx) => drawPerson(ctx, 40, 90, 84, { x: 0, y: 0, swing: 0 }, ch, false)); };
+    b.prepend(img);
     b.addEventListener('click', () => { settings[key] = ch.id; save(); buildOutfits(); renderPicks(); });
     el.append(b);
   }

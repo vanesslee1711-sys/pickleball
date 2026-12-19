@@ -7,7 +7,7 @@ import { COURT } from './court.js';
 import { aimPreview, standFor, smashStand } from './controls.js';
 import { volleyBanned } from './render.js';
 import { stepBall } from './physics.js';
-import { createPerson, loadModels } from './person3d.js';
+import { createPerson, loadModels, loadHead, headReady } from './person3d.js';
 import { closeUpOf, CLOSE_UP_AFTER } from './mood.js';
 
 const CX = COURT.W / 2;
@@ -268,7 +268,9 @@ export function createRenderer3D(canvas) {
     }).catch(() => {});
   }
   function setLook(side, look, key) {
+    key += headReady(look.id) ? '' : '|loading'; // swap in the real face once it has loaded
     if (lookKey[side] === key) return;
+    if (!headReady(look.id)) loadHead(look.id).then(() => { lookKey[side] = ''; });
     if (people[side]) scene.remove(people[side].root);
     people[side] = createPerson(look);
     scene.add(people[side].root);
