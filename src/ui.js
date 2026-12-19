@@ -25,13 +25,13 @@ const fs = createFullscreen({ tg: window.Telegram?.WebApp?.initData ? window.Tel
 $('fsBtn').hidden = !fs.supported;
 document.querySelectorAll('[data-fs-only]').forEach((e) => { e.hidden = !fs.supported; });
 
-const HOW_TO = 'Kéo ngón tay (hoặc chuột) để chạy, nhân vật tự đánh khi bóng tới. Bấm các nút quanh nhân vật để đổi kiểu đánh (nút nhấp nháy xanh là gợi ý), hoặc phím 1–4 trên máy tính.';
+const HOW_TO = 'Ngón trái giữ cần "Di chuyển" để chạy. Khi bóng bay tới, sân hiện một vòng tròn: bấm một nút đánh bên phải (Đánh, Bổng, Thả nhẹ, Đập mạnh), nhân vật tự chạy vào vòng tròn và đánh khi bóng tới. Giữ nút rồi kéo để ngắm hướng, thả tay để chốt. Đứng càng đúng vòng tròn, cú đánh càng chuẩn (hiện %). Nút nhấp nháy xanh là gợi ý. Máy tính: phím mũi tên để chạy, Space/J đánh, K bổng, L thả nhẹ, I đập.';
 
 function show(id) {
   for (const s of screens) $(s).hidden = s !== id;
   const inGame = id === null || id === 'pauseMenu' || id === 'endScreen';
   $('hud').hidden = !inGame;
-  // shot buttons now follow the player on the court (render.js chips)
+  // shot buttons are drawn on the canvas (controls.js / render.js)
   $('shotsP').hidden = true;
   $('shotsA').hidden = true;
   if (id === 'menu') { $('ladderBtn').textContent = `Khó dần · Bậc ${ladderStage}/${LADDER_STAGES}`; $('bestTxt').textContent = best ? `Kỷ lục chuỗi: ${best}` : 'Chạm để bắt đầu một trận thư giãn'; pause(true); }
@@ -47,9 +47,9 @@ function shotBar(el, side) {
 }
 shotBar($('shotsP'), 'P');
 shotBar($('shotsA'), 'A');
-// keyboard: 1 Bổng · 2 Thả nhẹ · 3 Bình thường · 4 Mạnh
-const KEYS = { 1: 'bong', 2: 'tha', 3: 'bt', 4: 'manh' };
-document.addEventListener('keydown', (e) => { if (KEYS[e.key]) getInput()?.setShot('P', KEYS[e.key]); });
+// keyboard: arrows/WASD run · Space/J Đánh · K Bổng · L Thả nhẹ · I Đập mạnh (also 1–4)
+document.addEventListener('keydown', (e) => { if (e.repeat || !getGame() || !$('menu').hidden) return; if (getInput()?.keyDown(e.key)) e.preventDefault(); });
+document.addEventListener('keyup', (e) => getInput()?.keyUp(e.key));
 
 function renderSettings() {
   document.querySelectorAll('[data-sound]').forEach((b) => b.classList.toggle('on', (b.dataset.sound === '1') === settings.sound));

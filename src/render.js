@@ -1,58 +1,102 @@
 import { COURT } from './court.js';
 import { inKitchen } from './rules.js';
 import { suggestShot } from './coach.js';
+import { controlsLayout, aimPreview } from './controls.js';
 import { drawPerson, charById, LOOKS } from './people.js';
 
 const WORLD = { x0: -1.5, y0: -1.8, w: 9.1, h: 17.0 };
 const COL = { grass: '#3d9a5e', grass2: '#2f8550', apron: '#4f7fb0', court: '#2f6fb5', kitchen: '#4b95d8', ball: '#f5e03b', ballEdge: '#b8a21a', P: '#ff6b4a', A: '#6c5ce7' };
 const FONT = '"Baloo 2", system-ui, sans-serif';
 
-export function fitView(cssW, cssH) {
-  const scale = Math.min(cssW / WORLD.w, cssH / WORLD.h);
-  return { W: cssW, H: cssH, scale, ox: (cssW - WORLD.w * scale) / 2, oy: (cssH - WORLD.h * scale) / 2 };
+/** padTop / padBot: screen space kept free for the on-screen controls. */
+export function fitView(cssW, cssH, padTop = 0, padBot = 0) {
+  const h = Math.max(1, cssH - padTop - padBot);
+  const scale = Math.min(cssW / WORLD.w, h / WORLD.h);
+  return { W: cssW, H: cssH, scale, ox: (cssW - WORLD.w * scale) / 2, oy: padTop + (h - WORLD.h * scale) / 2 };
 }
 export const toScreen = (v, x, y) => [v.ox + (x - WORLD.x0) * v.scale, v.oy + (y - WORLD.y0) * v.scale];
 
-/** Shot-kind chips in a ring around each human player (10, 2, 4 and 8 o'clock). */
-const CHIPS = [['bong', 'Bổng', 150], ['tha', 'Nhẹ', 30], ['bt', 'Thường', -150], ['manh', 'Mạnh', -30]];
-export function chipLayout(v, game) {
-  const out = [];
-  const sides = game.mode === 'local2' ? ['P', 'A'] : ['P'];
-  const w = Math.max(50, Math.min(64, v.scale * 1.1)), h = 26;
-  const rx = Math.max(52, v.scale * 1.15), ry = Math.max(40, v.scale * 0.85);
-  for (const side of sides) {
-    const [px, py] = toScreen(v, game.players[side].x, game.players[side].y);
-    const flip = side === 'A' ? -1 : 1, cy = py - flip * v.scale * 0.7; // around the body, not the feet
-    for (const [kind, label, deg] of CHIPS) {
-      const a = (deg * Math.PI) / 180;
-      const x = Math.max(2, Math.min(v.W - w - 2, px + flip * rx * Math.cos(a) - w / 2));
-      const y = Math.max(2, Math.min(v.H - h - 2, cy - flip * ry * Math.sin(a) - h / 2));
-      out.push({ side, kind, label, x, y, w, h });
-    }
-  }
-  return out;
-}
-export const chipAt = (chips, sx, sy) => chips.find((c) => sx >= c.x - 3 && sx <= c.x + c.w + 3 && sy >= c.y - 4 && sy <= c.y + c.h + 4);
+const NAMES = { bt: 'Đánh', tha: 'Thả nhẹ', bong: 'Bổng', manh: 'Đập mạnh' };
 
-function chips(ctx, v, game) {
-  ctx.font = `700 13px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const hint = { P: suggestShot(game, 'P')?.kind, A: suggestShot(game, 'A')?.kind };
-  const blink = 0.5 + 0.5 * Math.sin(performance.now() / 110);
-  for (const c of chipLayout(v, game)) {
-    const on = game.players[c.side].shot === c.kind;
-    ctx.fillStyle = on ? '#ffd65a' : 'rgba(20, 40, 30, 0.72)';
-    rr(ctx, c.x, c.y, c.w, c.h, 9); ctx.fill();
-    if (hint[c.side] === c.kind) { // suggested shot: blinking green
-      ctx.save(); ctx.globalAlpha = 0.35 + 0.65 * blink;
-      ctx.fillStyle = on ? 'rgba(46, 204, 113, 0.55)' : '#2ecc71'; rr(ctx, c.x, c.y, c.w, c.h, 9); ctx.fill();
-      ctx.strokeStyle = '#b8ffd0'; ctx.lineWidth = 2.5; rr(ctx, c.x - 2, c.y - 2, c.w + 4, c.h + 4, 11); ctx.stroke();
-      ctx.restore();
+function icon(ctx, kind, x, y, k) {
+  ctx.save(); ctx.translate(x, y); ctx.lineWidth = 2.2 * k; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (kind === 'up') { ctx.moveTo(-6 * k, 1 * k); ctx.lineTo(0, -5 * k); ctx.lineTo(6 * k, 1 * k); ctx.moveTo(-6 * k, 6 * k); ctx.lineTo(0, 0); ctx.lineTo(6 * k, 6 * k); ctx.stroke(); }
+  else if (kind === 'down') { ctx.moveTo(0, -6 * k); ctx.lineTo(0, 3 * k); ctx.moveTo(-5 * k, -1 * k); ctx.lineTo(0, 4 * k); ctx.lineTo(5 * k, -1 * k); ctx.moveTo(-6 * k, 7 * k); ctx.lineTo(6 * k, 7 * k); ctx.stroke(); }
+  else if (kind === 'bolt') { ctx.moveTo(2 * k, -8 * k); ctx.lineTo(-5 * k, 1 * k); ctx.lineTo(0, 1 * k); ctx.lineTo(-2 * k, 8 * k); ctx.lineTo(5 * k, -1 * k); ctx.lineTo(0, -1 * k); ctx.closePath(); ctx.fill(); }
+  else { ctx.rotate(-0.6); ctx.ellipse(0, -3 * k, 5 * k, 6.5 * k, 0, 0, 7); ctx.fill(); ctx.fillRect(-1.5 * k, 3 * k, 3 * k, 7 * k); }
+  ctx.restore();
+}
+
+/** Joystick + shot buttons for one side, drawn in P's screen frame (A's are drawn turned 180°). */
+function controlSet(ctx, v, game, set, side, vis, mirrorPt) {
+  const p = game.players[side], sp = game.spot, mine = game.phase === 'rally' && sp?.side === side && game.lastHitter !== side;
+  const hint = suggestShot(game, side)?.kind, blink = 0.5 + 0.5 * Math.sin(performance.now() / 110);
+  const high = mine && (sp.z > 0.95 || (game.ball.z > 1.3 && (side === 'P' ? game.ball.y > COURT.NET : game.ball.y < COURT.NET)));
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const b of set.btns) {
+    const queued = p.queued === b.kind, k = b.r / 30;
+    ctx.fillStyle = queued ? '#62efa0' : b.kind === 'manh' && high ? 'rgba(160, 82, 30, .9)' : b.big && mine && !p.queued ? '#4fdc8b' : 'rgba(18, 28, 40, .74)';
+    ctx.beginPath(); ctx.arc(b.cx, b.cy, b.r, 0, 7); ctx.fill();
+    ctx.strokeStyle = b.kind === 'manh' && high ? '#ffb26b' : 'rgba(255,255,255,.35)'; ctx.lineWidth = 2; ctx.stroke();
+    if (hint === b.kind && !queued) { // suggested shot: blinking green ring
+      ctx.save(); ctx.globalAlpha = 0.35 + 0.65 * blink; ctx.strokeStyle = '#7dffb0'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(b.cx, b.cy, b.r + 4, 0, 7); ctx.stroke(); ctx.restore();
     }
-    ctx.fillStyle = on ? '#1b1b1b' : '#fff';
-    ctx.save(); ctx.translate(c.x + c.w / 2, c.y + c.h / 2 + 1);
-    if (c.side === 'A') ctx.rotate(Math.PI);
-    ctx.fillText(c.label, 0, 0); ctx.restore();
+    if (queued && mine) { // ring fills up until the ball reaches the circle
+      const f = Math.max(0, Math.min(1, 1 - (sp.at - game.clock) / Math.max(0.1, sp.dur)));
+      ctx.strokeStyle = '#eafff2'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(b.cx, b.cy, b.r + 5, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke();
+    }
+    const dark = queued || (b.big && mine && !p.queued);
+    ctx.fillStyle = ctx.strokeStyle = dark ? '#10241a' : '#fff';
+    icon(ctx, b.icon, b.cx, b.cy - b.r * 0.28, k * (b.big ? 0.95 : 0.8));
+    ctx.font = `800 ${Math.round(b.big ? b.r * 0.42 : b.r * 0.36)}px ${FONT}`;
+    ctx.fillText(b.label, b.cx, b.cy + b.r * 0.38, b.r * 1.8);
   }
+  // joystick: floating base where the thumb went down, faded at its home spot otherwise
+  const j = set.joy, live = vis?.joy;
+  const [bx, by] = live ? mirrorPt(live.bx, live.by) : [j.cx, j.cy];
+  ctx.globalAlpha = live ? 0.9 : 0.55;
+  ctx.fillStyle = 'rgba(18, 28, 40, .45)'; ctx.beginPath(); ctx.arc(bx, by, j.r, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.4)'; ctx.lineWidth = 2; ctx.stroke();
+  let kx = 0, ky = 0;
+  if (live?.v) { kx = live.v.x * j.r * 0.6; ky = live.v.y * j.r * 0.6; if (set.flip) { kx = -kx; ky = -ky; } }
+  ctx.fillStyle = p.auto ? 'rgba(98, 239, 160, .85)' : 'rgba(255,255,255,.22)'; ctx.beginPath(); ctx.arc(bx + kx, by + ky, j.r * 0.42, 0, 7); ctx.fill();
+  ctx.fillStyle = p.auto ? '#10241a' : '#fff'; ctx.font = `700 ${Math.round(j.r * 0.24)}px ${FONT}`;
+  ctx.fillText(p.auto ? 'Vào vị trí' : 'Di chuyển', bx + kx, by + ky + 1, j.r * 0.8);
+  ctx.globalAlpha = 1;
+  // hint line above the buttons, like "Bổng · Thả để chốt hướng"
+  let msg = '';
+  if (p.queued && game.phase === 'rally') msg = `${NAMES[p.queued]} · ${p.locked ? 'Đã chốt hướng đánh' : 'Kéo để ngắm · Thả để chốt hướng'}`;
+  else if (mine) msg = 'Bấm nút đánh · Di chuyển vào vòng tròn';
+  const top = Math.min(...set.btns.map((b) => b.cy - b.r));
+  if (msg) {
+    ctx.font = `700 12px ${FONT}`; ctx.textAlign = 'right';
+    const w = ctx.measureText(msg).width + 16, x = v.W - 8, y = top - 16;
+    ctx.fillStyle = 'rgba(12, 20, 28, .78)'; rr(ctx, x - w, y - 11, w, 22, 11); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillText(msg, x - 8, y + 1);
+  }
+  return top;
+}
+
+/** The circle to run into and the aim marker on the other side. */
+function courtMarks(ctx, v, game, side) {
+  const sp = game.spot, p = game.players[side];
+  if (game.phase !== 'rally' || !sp || sp.side !== side || game.lastHitter === side) return;
+  const [x, y] = toScreen(v, sp.x, sp.y), r = v.scale * 0.55, inside = Math.hypot(p.x - sp.x, p.y - sp.y) < 0.5;
+  const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160);
+  ctx.save();
+  ctx.strokeStyle = inside ? '#b8ffd6' : `rgba(120, 255, 180, ${0.55 + 0.45 * pulse})`; ctx.lineWidth = inside ? 4 : 2.5;
+  ctx.fillStyle = inside ? 'rgba(98, 239, 160, .28)' : 'rgba(98, 239, 160, .1)';
+  ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.62, 0, 0, 7); ctx.fill(); ctx.stroke();
+  if (p.queued) {
+    const t = aimPreview(game, side, p.aim), [ax, ay] = toScreen(v, t.x, t.y);
+    ctx.strokeStyle = p.locked ? '#ffffff' : '#7dffb0'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(ax, ay, v.scale * 0.22, 0, 7); ctx.stroke();
+    ctx.fillStyle = p.locked ? '#ffffff' : '#7dffb0'; ctx.beginPath(); ctx.arc(ax, ay, 3, 0, 7); ctx.fill();
+  }
+  ctx.restore();
 }
 
 function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
@@ -198,20 +242,31 @@ export function draw(ctx, game, v, fx) {
   net(ctx, v, theme);
   if (!far) ball(ctx, v, game.ball);
   player(ctx, v, game.players.P, look.P, true);
-  if (game.phase !== 'end') chips(ctx, v, game);
+  const local2 = game.mode === 'local2';
+  for (const side of local2 ? ['P', 'A'] : ['P']) courtMarks(ctx, v, game, side);
+  const lay = controlsLayout(v.W, v.H, game.mode);
+  let topP = v.H - 22;
+  if (game.phase !== 'end') {
+    topP = controlSet(ctx, v, game, lay.P, 'P', fx.ctl?.P, (x, y) => [x, y]);
+    if (local2) { // the top player's set: the same drawing turned 180°
+      ctx.save(); ctx.translate(v.W, v.H); ctx.rotate(Math.PI);
+      controlSet(ctx, v, game, { ...lay.P, flip: true }, 'A', fx.ctl?.A, (x, y) => [v.W - x, v.H - y]);
+      ctx.restore();
+    }
+  }
 
   // HUD (soft shadow keeps text readable on the light beach sand)
   ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.65)'; ctx.shadowBlur = 3;
-  const local2 = game.mode === 'local2';
-  staminaBar(ctx, v, game.players.P.stamina, v.W - 10, local2 ? v.H - 22 : 10);
+  const barY = topP - 46;
+  staminaBar(ctx, v, game.players.P.stamina, v.W - 10, local2 ? barY : 10);
   if (local2) {
     ctx.save(); ctx.translate(v.W, v.H); ctx.rotate(Math.PI);
-    staminaBar(ctx, v, game.players.A.stamina, v.W - 10, v.H - 22);
+    staminaBar(ctx, v, game.players.A.stamina, v.W - 10, barY);
     ctx.restore();
   }
   ctx.font = `600 13px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = 'rgba(255,255,255,.9)';
   const who = local2 ? '2 người' : `Máy: ${game.levelName}`;
-  ctx.fillText(`${who} · Chuỗi ${game.rallyHits} · Kỷ lục ${fx.best}`, 10, local2 ? v.H - 44 : 28, v.W - 20);
+  ctx.fillText(`${who} · Chuỗi ${game.rallyHits} · Kỷ lục ${fx.best}`, 10, local2 ? lay.P.joy.cy - lay.P.joy.r - 26 : 28, v.W - 20);
   ctx.restore();
 
   for (const f of fx.floats) {
