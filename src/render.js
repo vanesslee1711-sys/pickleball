@@ -115,8 +115,9 @@ function controlSet(ctx, v, game, set, side, vis, mirrorPt) {
   ctx.globalAlpha = 1;
   // hint line above the buttons, like "Lob thuận tay · Thả để chốt"
   let msg = '';
-  if (p.queued && game.phase === 'rally') msg = `${NAMES[p.queued]} ${p.hand === 'bh' ? 'trái tay' : 'thuận tay'} · ${p.locked ? 'Đã chốt hướng' : 'Kéo để ngắm · Thả để chốt'}`;
+  if (p.queued && game.phase === 'rally') msg = `${sp?.air && game.bounces === 0 ? 'Smash' : `${sp?.volley && game.bounces === 0 ? 'Vô-lê ' : ''}${NAMES[p.queued]} ${p.hand === 'bh' ? 'trái tay' : 'thuận tay'}`} · ${p.locked ? 'Đã chốt hướng' : 'Kéo để ngắm · Thả để chốt'}`;
   else if (mine && game.spotAir?.side === side && game.bounces === 0) msg = 'Bóng bổng! Bấm Smash để đập trên không';
+  else if (mine && sp.volley && game.bounces === 0) msg = 'Vô-lê: bấm nút để đánh luôn trên không';
   else if (mine) msg = 'Bấm nút đánh · Di chuyển vào vòng tròn';
   const top = Math.min(...set.btns.filter((b) => b.kind !== 'hand').map((b) => b.cy - b.r));
   if (msg) {
@@ -142,7 +143,7 @@ function courtMarks(ctx, v, game, side) {
     ctx.strokeStyle = `rgba(255, 178, 107, ${0.5 + 0.5 * pulse})`; ctx.lineWidth = 2.5; ctx.setLineDash([6, 5]);
     groundCircle(ctx, v, a.x, a.y, 0.5); ctx.stroke(); ctx.setLineDash([]);
   }
-  if (sp.air) { ctx.strokeStyle = '#ffb26b'; ctx.lineWidth = 3.5; groundCircle(ctx, v, st.x, st.y, 0.55); ctx.stroke(); }
+  if (sp.air || sp.volley) { ctx.strokeStyle = sp.air ? '#ffb26b' : '#8fd3ff'; ctx.lineWidth = 3.5; groundCircle(ctx, v, st.x, st.y, 0.55); ctx.stroke(); }
   ctx.strokeStyle = inside ? '#b8ffd6' : `rgba(120, 255, 180, ${0.55 + 0.45 * pulse})`; ctx.lineWidth = inside ? 4 : 2.5;
   ctx.fillStyle = inside ? 'rgba(98, 239, 160, .28)' : 'rgba(98, 239, 160, .1)';
   groundCircle(ctx, v, st.x, st.y, 0.55); ctx.fill(); ctx.stroke();

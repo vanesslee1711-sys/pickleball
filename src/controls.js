@@ -106,6 +106,26 @@ export function predictAirSpot(ball, side) {
   }
   return null;
 }
+/**
+ * Where `side` can volley the ball out of the air (no bounce): of the points where it flies through
+ * waist-to-shoulder height over `side`'s half outside the kitchen, the one closest to `player`
+ * that the player can still run to in time (`run` m/s). Null when there is none.
+ */
+export function predictVolleySpot(ball, side, player, run = 5.2) {
+  const b = { ...ball }, dt = 1 / 120;
+  let t = 0, best = null, bestD = Infinity;
+  for (let i = 0; i < 600; i++) {
+    const r = stepBall(b, dt); t += dt;
+    if (r.net || r.bounced) break;
+    const mine = side === 'P' ? b.y > COURT.NET : b.y < COURT.NET;
+    if (!mine || Math.abs(b.y - COURT.NET) <= COURT.KITCHEN + 0.15 || b.z < 0.35 || b.z > 1.25) continue; // higher than that is a smash
+    if (b.x < -0.8 || b.x > COURT.W + 0.8 || (side === 'P' ? b.y > 14.6 : b.y < -1.2)) continue;
+    const d = Math.hypot(b.x - player.x, b.y - player.y);
+    if (d < bestD && Math.max(0, d - 0.5) / run <= t - 0.08) { best = { x: b.x, y: b.y, z: b.z, t, volley: true }; bestD = d; }
+  }
+  return best;
+}
+
 /** For a smash, stand a little behind and left of the ball so it meets the paddle above the right shoulder, in front. */
 export const smashStand = (side, spot) => {
   const s = side === 'P' ? 1 : -1;

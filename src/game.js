@@ -4,7 +4,7 @@ import { stepBall, aimShot } from './physics.js';
 import { createMatch, awardPoint, judgeBounce, netFault, serveSetup, serveTarget, serviceBox, canHit } from './rules.js';
 import { SHOTS, HANDS, SMASH_Z, planShot, spend, regen, moveFactor, clampPower, DEFAULT_POWER } from './shots.js';
 import { LEVELS, ladderLevel, LADDER_STAGES, moveTarget, aiShot } from './ai.js';
-import { predictSpot, predictAirSpot, handOf, qualityOf, standFor, contactPoint, smashStand, smashContact, SMASH_TOP } from './controls.js';
+import { predictSpot, predictAirSpot, predictVolleySpot, handOf, qualityOf, standFor, contactPoint, smashStand, smashContact, SMASH_TOP } from './controls.js';
 
 const REACH_HUMAN = 1.15, REACH_AI = 1.0, RUN = 5.2;
 const POINT_PAUSE = 1.5, AI_SERVE_DELAY = 1.1;
@@ -44,7 +44,7 @@ function setupServe(game) {
   for (const side of ['P', 'A']) Object.assign(game.players[side], s[side], { swing: 0, queued: null, aim: null, locked: false, lastD: Infinity, auto: false, whiffAt: -1 });
   Object.assign(game.ball, s.ball, { vx: 0, vy: 0, vz: 0 });
   game.phase = 'serve'; game.lastHitter = null; game.bounces = 0; game.rallyHits = 0;
-  game.hard = false; game.aiReply = undefined; game.serveBox = serviceBox(game.match); game.spot = game.spotGround = game.spotAir = null;
+  game.hard = false; game.aiReply = undefined; game.serveBox = serviceBox(game.match); game.spot = game.spotGround = game.spotAir = game.spotVolley = null;
   const server = game.match.server;
   game.timer = isHuman(game, server) ? 0 : AI_SERVE_DELAY;
   game.msg = isHuman(game, server)
@@ -84,6 +84,9 @@ function launch(game, side, tx, ty, speed, minT, hard, o = {}) {
   // a high ball can also be smashed out of the air (not the return or third shot: they must bounce)
   const air = wasRally && game.rallyHits >= 1 ? predictAirSpot(game.ball, recv) : null;
   game.spotAir = air ? { side: recv, x: air.x, y: air.y, z: air.z, at: game.clock + air.t, dur: air.t, air: true } : null;
+  // ...and a lower ball can be volleyed from outside the kitchen by a player near its path
+  const vo = wasRally && game.rallyHits >= 1 && sp ? predictVolleySpot(game.ball, recv, game.players[recv], RUN) : null;
+  game.spotVolley = vo ? { side: recv, x: vo.x, y: vo.y, z: vo.z, at: game.clock + vo.t, dur: vo.t, volley: true } : null;
   game.events.push({ type: 'hit', side });
   if (wasRally) {
     game.rallyHits++;
@@ -200,11 +203,15 @@ function stepSide(game, side, inp, dt) {
   if (inp.press && SHOTS[inp.press]) { p.queued = p.shot = inp.press; p.aim = inp.aim || { x: 0, y: 0 }; p.locked = false; }
   if (inp.aim && p.queued && !p.locked) p.aim = inp.aim;
   if (inp.release && p.queued) p.locked = true;
-  // Drive/Flick on a high ball goes for the smash in the air; other shots let it bounce
-  if (game.spotAir?.side === side && game.bounces === 0 && game.lastHitter !== side) {
-    const smash = p.queued === 'drive' || p.queued === 'flick';
-    game.spot = smash ? game.spotAir : game.spotGround;
-  } else if (game.spot?.air && game.bounces > 0) game.spot = game.spotGround; // too late: it bounced
+  // In the air or after the bounce? Drive/Flick on a high ball smashes it out of the air; otherwise a
+  // player nearer to where the ball can be volleyed than to where it bounces takes it as a volley
+  const inAir = game.bounces === 0 && game.lastHitter !== side && game.spotGround?.side === side;
+  if (inAir && (game.spotAir || game.spotVolley)) {
+    const smash = game.spotAir && (p.queued === 'drive' || p.queued === 'flick');
+    const near = (s) => Math.hypot(p.x - s.x, p.y - s.y);
+    const vo = game.spotVolley, volley = vo && near(standFor(side, vo, p.hand)) < near(standFor(side, game.spotGround, p.hand)) - 0.3;
+    game.spot = smash ? game.spotAir : volley ? vo : game.spotGround;
+  } else if ((game.spot?.air || game.spot?.volley) && game.bounces > 0) game.spot = game.spotGround; // too late: it bounced
   const speed = RUN * moveFactor(p.stamina), sp = game.spot;
   p.auto = false;
   if (inp.joy) { p.x += inp.joy.x * speed * dt; p.y += inp.joy.y * speed * dt; }

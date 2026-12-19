@@ -356,7 +356,7 @@ export function createRenderer3D(canvas) {
         const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160), inside = Math.hypot(p.x - st.x, p.y - st.y) < 0.5;
         ring.position.copy(V(st.x, st.y, 0.026)); fill.position.copy(V(st.x, st.y, 0.024));
         ring.material.opacity = inside ? 1 : 0.55 + 0.45 * pulse; fill.material.opacity = inside ? 0.35 : 0.15;
-        ring.material.color.set(sp.air ? '#ffb26b' : '#7dffb0'); fill.material.color.set(sp.air ? '#ffb26b' : '#62efa0');
+        ring.material.color.set(sp.air ? '#ffb26b' : sp.volley ? '#8fd3ff' : '#7dffb0'); fill.material.color.set(sp.air ? '#ffb26b' : sp.volley ? '#8fd3ff' : '#62efa0');
         if (p.queued) { const t = aimPreview(game, 'P', p.aim, p.queued); aim.position.copy(V(t.x, t.y, 0.028)); aim.material.color.set(p.locked ? '#ffffff' : '#7dffb0'); }
       }
       const inK = (pl) => volleyBanned(game, pl === game.players.P ? 'P' : 'A'); // yellow only while a volley there would be a fault

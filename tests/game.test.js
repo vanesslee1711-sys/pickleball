@@ -4,7 +4,7 @@ import { createGame, aimFor } from '../src/game.js';
 import { idle, inputs, playMatch } from './helpers.js';
 import { serviceBox } from '../src/rules.js';
 import { aimShot } from '../src/physics.js';
-import { predictAirSpot, predictSpot } from '../src/controls.js';
+import { predictAirSpot, predictSpot, predictVolleySpot } from '../src/controls.js';
 
 const run = (g, seconds, inp = () => inputs()) => { for (let t = 0; t < seconds; t += 1 / 120) { g.step(1 / 120, inp(g)); g.events.length = 0; } };
 
@@ -213,4 +213,28 @@ test('a lob can be smashed out of the air from outside the kitchen with Drive', 
   assert.equal(hit.bounces, 0, 'in the air');
   assert.ok(hit.z > 1.4, `overhead at ${hit.z}`);
   assert.equal(g.players.P.stroke.style, 'smash');
+});
+
+test('volley: standing just outside the kitchen in the path of a low ball, the player hits it before the bounce', () => {
+  const g = createGame({ mode: 'ai', level: 'tb', seed: 8 });
+  g.step(1 / 120, inputs({ ...idle(), tap: true })); // get into a rally, then set the scene up by hand
+  g.phase = 'rally'; g.rallyHits = 3; g.bounces = 0; g.lastHitter = 'P';
+  Object.assign(g.ball, { x: 3, y: 1.5, z: 0.7, vx: 0, vy: 0, vz: 0 });
+  Object.assign(g.players.P, { x: 2.7, y: 9.3, hand: 'fh' });
+  aimShot(g.ball, 3.4, 12.6, 11, 0.3, 3); // the computer drives deep, over my kitchen line
+  g.lastHitter = 'A';
+  const sp = predictSpot(g.ball, 'P'), vo = predictVolleySpot(g.ball, 'P', g.players.P);
+  g.spot = g.spotGround = { side: 'P', ...sp, at: g.clock + sp.t, dur: sp.t };
+  g.spotVolley = vo && { side: 'P', ...vo, at: g.clock + vo.t, dur: vo.t, volley: true }; g.spotAir = null;
+  assert.ok(g.spotVolley, 'a volley spot');
+  g.step(1 / 120, inputs({ ...idle(), press: 'drive', release: true }));
+  assert.equal(g.spot.volley, true, 'near the ball path: volley');
+  let hit = null;
+  for (let t = 0; t < 3 && g.lastHitter === 'A' && g.phase === 'rally'; t += 1 / 120) {
+    const b = g.bounces; g.step(1 / 120, inputs()); if (g.lastHitter === 'P') hit = { b };
+    g.events.length = 0;
+  }
+  assert.ok(hit, 'volleyed'); assert.equal(hit.b, 0, 'no bounce');
+  assert.equal(g.players.P.stroke.style, 'punch');
+  assert.ok(Math.abs(g.players.P.y - 6.705) > 2.13, 'from outside the kitchen');
 });
