@@ -1,4 +1,0 @@
-3D people: "Universal Base Characters" (Standard, free version) by Quaternius
-https://quaternius.com/packs/universalbasecharacters.html
-License: CC0 1.0 Universal (public domain) — https://creativecommons.org/publicdomain/zero/1.0/
-Converted to .glb with smaller WebP textures for the web.

@@ -191,7 +191,10 @@ function stepSide(game, side, inp, dt) {
     // a high ball is taken overhead in front of the body, otherwise at the side of the chosen hand
     const c = game.ball.z > SMASH_Z ? p : contactPoint(side, p, p.hand);
     const d = Math.hypot(game.ball.x - c.x, game.ball.y - c.y);
-    if (p.queued && (d < 0.18 || d > p.lastD)) humanHit(game, side, Math.min(d, p.lastD));
+    // swing when the ball is closest to the paddle; while still running into position, keep running
+    // until the ball is level with the body, so a sideways run doesn't fire the swing early
+    const level = (side === 'P' ? 1 : -1) * (game.ball.y - p.y) >= -0.05; // ball level with the body: last chance
+    if (p.queued && (d < 0.18 || level || (d > p.lastD && !p.auto))) humanHit(game, side, Math.min(d, p.lastD));
     else p.lastD = d;
   } else p.lastD = Infinity;
   p.stamina = regen(p.stamina, dt, game.phase === 'rally');

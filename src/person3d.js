@@ -158,21 +158,27 @@ export function createPrimitivePerson(look) {
 // Clothes are painted on in the shader from the body's rest-pose shape.
 
 let MODELS = null, loading = null;
-const FILES = 'src/assets/people/';
-const HAIR = { ponytail: 'Hair_Buns', bob: 'Hair_Long', quiff: 'Hair_Buzzed', curly: 'Hair_SimpleParted' };
 
+// Realistic people: Microsoft Rocketbox avatars (MIT licence). Every woman (and every man) in the
+// set shares one skeleton, so a sports body (body_f / body_m) takes the face and hair of another
+// avatar (head_<id>): Linh = Female_Adult_03, Mai = Female_Adult_12, Khang = Male_Adult_10,
+// Tuấn = Male_Adult_09. `skin` is each texture's typical skin colour, used to match body to face.
+const RBX_DIR = 'src/assets/rbx/';
+const RBX_BODY = { f: { skin: [200, 147, 114] }, m: { skin: [201, 143, 117] } };
+const RBX_HEAD = { linh: { build: 'f', skin: [181, 126, 95] }, mai: { build: 'f', skin: [181, 131, 98] }, khang: { build: 'm', skin: [168, 114, 68] }, tuan: { build: 'm', skin: [193, 145, 109] } };
 export function loadModels() {
   if (loading) return loading;
   const loader = new T.GLTFLoader(), tex = new T.TextureLoader();
-  const glb = (n) => new Promise((ok, no) => loader.load(FILES + n + '.glb', ok, undefined, no));
-  const img = (n) => new Promise((ok, no) => tex.load(FILES + n + '.webp', (t) => { t.flipY = false; t.colorSpace = T.SRGBColorSpace; ok(t); }, undefined, no));
-  loading = Promise.all([glb('Female'), glb('Male'), ...Object.values(HAIR).map(glb), glb('Hair_Beard'),
-    img('Female_Light'), img('Female_Dark'), img('Male_Light'), img('Male_Dark')]).then((r) => {
-    const hair = {}; Object.values(HAIR).forEach((n, i) => { hair[n] = r[2 + i]; }); hair.Hair_Beard = r[2 + Object.keys(HAIR).length];
-    const k = 3 + Object.keys(HAIR).length;
-    MODELS = { f: r[0], m: r[1], hair, skin: { f: { light: r[k], dark: r[k + 1] }, m: { light: r[k + 2], dark: r[k + 3] } } };
+  const glb = (n) => new Promise((ok, no) => loader.load(RBX_DIR + n + '.glb', ok, undefined, no));
+  const img = (n, srgb = true) => new Promise((ok, no) => tex.load(RBX_DIR + n + '.webp', (t) => { t.flipY = false; t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.anisotropy = 4; ok(t); }, undefined, no));
+  const part = async (glbName, texName, extra = {}) => ({ gltf: await glb(glbName), map: await img(texName), normal: await img(texName + '_n', false), ...extra });
+  loading = (async () => {
+    const [bf, bm] = await Promise.all([part('body_f', 'body_f'), part('body_m', 'body_m')]);
+    const heads = {};
+    await Promise.all(Object.keys(RBX_HEAD).map(async (id) => { heads[id] = await part('head_' + id, 'head_' + id, { hair: await img('hair_' + id) }); }));
+    MODELS = { f: bf, m: bm, heads };
     return MODELS;
-  });
+  })();
   return loading;
 }
 
@@ -184,38 +190,48 @@ export function createPerson(look) {
 const CUT = {
   f: { neck: 1.44, shoulderX: 0.2, sleeveX: 0.36, shirtBot: 0.97, cropBot: 1.16, shortsBot: 0.66, sock: 0.15, shoe: 0.085 },
   m: { neck: 1.49, shoulderX: 0.25, sleeveX: 0.42, shirtBot: 0.96, cropBot: 1.16, shortsBot: 0.6, sock: 0.16, shoe: 0.09 },
+  // Rocketbox bodies (A-pose: below the armpit at `armY` the arms slope out by `arm` metres per metre;
+  // measured from the meshes: torso half-width <= 0.17 m, inner arm edge ~0.17 + (armY - y))
+  rf: { neck: 1.42, shoulderX: 0.17, sleeveX: 0.3, shirtBot: 0.95, cropBot: 1.13, shortsBot: 0.64, sock: 0.14, shoe: 0.08, arm: 1.0, armY: 1.3, zUp: true },
+  rm: { neck: 1.5, shoulderX: 0.18, sleeveX: 0.34, shirtBot: 0.97, cropBot: 1.17, shortsBot: 0.62, sock: 0.15, shoe: 0.085, arm: 1.0, armY: 1.32, zUp: true },
 };
-function clothesMaterial(src, look, build, skinTex) {
+/** `clip`: drop everything above this rest height (used to keep only the neck of a spare head piece). */
+function clothesMaterial(src, look, build, skinTex, tint = null, clip = 99, keepHair = false) {
   const m = src.clone();
   m.map = skinTex;
   // tint the skin texture toward the character's skin tone
   const sk = new T.Color(look.skin || '#e0b090'), mx = Math.max(sk.r, sk.g, sk.b) || 1;
   const l = sk.getHSL({}, T.SRGBColorSpace).l, bright = l < 0.65 ? 0.95 : 0.6 + l * 0.85; // fair skin gets a lighter multiplier
-  m.color = new T.Color(sk.r / mx, sk.g / mx, sk.b / mx).lerp(new T.Color('#ffffff'), 0.55).multiplyScalar(bright);
+  m.color = tint || new T.Color(sk.r / mx, sk.g / mx, sk.b / mx).lerp(new T.Color('#ffffff'), 0.55).multiplyScalar(bright);
   const c = CUT[build], top = look.top === 'crop' ? 2 : look.top === 'tank' ? 1 : 0;
   const u = {
     uShirt: { value: new T.Color(look.shirt) }, uShorts: { value: new T.Color(look.shorts) }, uShoe: { value: new T.Color(look.shoe || '#ffffff') },
     uStripe: { value: new T.Color('#ffffff') }, uTop: { value: top },
     uCut: { value: new T.Vector4(c.neck, c.shoulderX, c.sleeveX, top === 2 ? c.cropBot : c.shirtBot) },
-    uCut2: { value: new T.Vector3(c.shortsBot, c.sock, c.shoe) },
+    uCut2: { value: new T.Vector3(c.shortsBot, c.sock, c.shoe) }, uArm: { value: c.arm || 0 }, uArmY: { value: c.armY ?? c.neck }, uClip: { value: clip }, uHair: { value: keepHair ? 1 : 0 },
+    uInvTint: { value: new T.Color(1 / m.color.r, 1 / m.color.g, 1 / m.color.b) },
   };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
+      .replace('#include <begin_vertex>', c.zUp ? '#include <begin_vertex>\nvRest = vec3(position.x, position.z, -position.y);' : '#include <begin_vertex>\nvRest = position;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vRest; uniform vec3 uShirt, uShorts, uShoe, uStripe; uniform int uTop; uniform vec4 uCut; uniform vec3 uCut2;`)
+varying vec3 vRest; uniform vec3 uShirt, uShorts, uShoe, uStripe, uInvTint; uniform int uTop; uniform vec4 uCut; uniform vec3 uCut2; uniform float uArm, uArmY, uClip, uHair;`)
       .replace('#include <map_fragment>', `#include <map_fragment>
 {
   float y = vRest.y, ax = abs(vRest.x);
-  bool arm = ax > uCut.y;
+  if (y > uClip + max(0.0, -vRest.z) * 1.6) discard; // the borrowed head sits higher at the back of the neck
+  bool hair = uHair > 0.5 && dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) < 0.12;     // long hair modelled into the head piece
+  bool arm = ax > uCut.y + max(0.0, uArmY - y) * uArm && y > 0.7;
   float neckY = uCut.x + ((uTop != 1 && ax > 0.075) ? 0.09 : 0.0); // a tee covers the shoulders
   bool torso = !arm && y < neckY && y > uCut.w;
-  if (uTop == 1 && torso && y > uCut.x - 0.1 && ax > uCut.y * 0.75) torso = false;                 // tank: bare shoulders
-  if (uTop == 1 && torso && y > uCut.x - 0.06 && ax < uCut.y * 0.45) torso = false;                // tank: lower neckline
+  if (uTop == 1 && torso && ax > uCut.y * 0.62 + (uCut.x - y - 0.02) * 0.35) torso = false;       // tank: armholes cut in a slope to the armpit
+  float scoop = ax / (uCut.y * 0.45);
+  if (uTop == 1 && torso && scoop < 1.0 && y > uCut.x - 0.1 + scoop * scoop * 0.1) torso = false;  // tank: rounded neckline
   bool sleeve = uTop == 0 && arm && ax < uCut.z && y > uCut.x - 0.3;
   bool shorts = !arm && y < uCut.w + 0.04 && y > uCut2.x && (uTop != 2 || y < 1.02);
-  if (torso || sleeve) { diffuseColor.rgb = uShirt; if (torso && abs(y - (uCut.x - 0.16)) < 0.012) diffuseColor.rgb = uStripe; }
+  if (hair) {}
+  else if (torso || sleeve) { diffuseColor.rgb = uShirt; if (torso && abs(y - (uCut.x - 0.16)) < 0.008) diffuseColor.rgb = mix(uShirt, uStripe, 0.8); }
   else if (shorts) diffuseColor.rgb = uShorts;
   else if (y < uCut2.z) diffuseColor.rgb = uShoe;
   else if (y < uCut2.y) diffuseColor.rgb = vec3(0.95);
@@ -430,35 +446,65 @@ export function strokePose(p, side, game, out) {
   return lerpPose(base, base, 0, out);
 }
 
+// 3ds Max Biped bone names -> the names the posing code uses
+const BIP = { pelvis: 'Pelvis', spine_01: 'Spine', spine_02: 'Spine1', spine_03: 'Spine2', Head: 'Head',
+  upperarm_r: 'R UpperArm', lowerarm_r: 'R Forearm', hand_r: 'R Hand', middle_01_r: 'R Finger2',
+  upperarm_l: 'L UpperArm', lowerarm_l: 'L Forearm', hand_l: 'L Hand',
+  thigh_r: 'R Thigh', calf_r: 'R Calf', foot_r: 'R Foot', thigh_l: 'L Thigh', calf_l: 'L Calf', foot_l: 'L Foot' };
+/** A 1×1 texture of one skin colour (sRGB 0..255). */
+function skinPixel(rgb) {
+  const t = new T.DataTexture(new Uint8Array([...rgb, 255]), 1, 1);
+  t.colorSpace = T.SRGBColorSpace; t.needsUpdate = true;
+  return t;
+}
+const lin = (c) => ((c / 255) <= 0.04045 ? c / 255 / 12.92 : (((c / 255) + 0.055) / 1.055) ** 2.4);
+
 function createRealPerson(look) {
   const build = look.build === 'f' ? 'f' : 'm';
-  const src = MODELS[build];
-  const model = T.cloneSkinned(src.scene);
+  const headId = RBX_HEAD[look.id]?.build === build ? look.id : build === 'f' ? 'linh' : 'tuan';
+  const body = MODELS[build], head = MODELS.heads[headId];
+  const model = T.cloneSkinned(body.gltf.scene);
   const root = new T.Group(); root.add(model);
   const bones = {};
-  model.traverse((o) => { if (o.isBone) bones[o.name] = o; });
-  const dark = !!look.skin && new T.Color(look.skin).getHSL({}, T.SRGBColorSpace).l < 0.65;
-  const skinTex = MODELS.skin[build][dark ? 'dark' : 'light'];
+  model.traverse((o) => { if (o.isBone || /^Bip01/.test(o.name)) bones[o.name] = o; });
+  for (const [k, v] of Object.entries(BIP)) bones[k] = bones['Bip01_' + v.replace(' ', '_')];
+  // body: the sports body painted with the outfit, skin matched to the face
+  const tint = RBX_BODY[build].skin.map((c, i) => Math.min(1.25, lin(RBX_HEAD[headId].skin[i]) / lin(c)));
+  // face and hair from the chosen avatar, bound to the same bones (same skeleton)
+  const hc = T.cloneSkinned(head.gltf.scene), parts = [];
+  hc.traverse((o) => { if (o.isSkinnedMesh && /_head|_opacity/.test(o.material.name)) parts.push(o); });
+  // the borrowed head's lower edge is uneven (some were cut from collared shirts): keep the body's
+  // own head piece up to just under the chin (skin coloured, or shirt at the collar) so no gap shows
+  const CHIN = { m: 1.56, f: 1.48 };
+  const drop = [];
   model.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true; o.frustumCulled = false;
-    if (/Superhero/i.test(o.material.name)) o.material = clothesMaterial(o.material, look, build, skinTex);
-    else if (/Hair/.test(o.material.name)) { o.material = o.material.clone(); o.material.color = new T.Color(look.hair); }
-  });
-  // hair (and beard) are skinned to the same skeleton by bone names
-  const addHair = (name) => {
-    const h = MODELS.hair[name]; if (!h) return;
-    const copy = T.cloneSkinned(h.scene), meshes = [];
-    copy.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
-    for (const m of meshes) {
-      const sk = new T.Skeleton(m.skeleton.bones.map((b) => bones[b.name] || b), m.skeleton.boneInverses);
-      m.material = m.material.clone(); m.material.color = new T.Color(look.hair);
-      m.castShadow = true; m.frustumCulled = false;
-      model.add(m); m.bind(sk, m.bindMatrix);
+    if (/_opacity/.test(o.material.name)) { drop.push(o); return; }
+    if (/_head/.test(o.material.name)) {
+      const neck = new T.MeshStandardMaterial({ map: skinPixel(RBX_BODY[build].skin), roughness: 0.62, metalness: 0 });
+      o.material = clothesMaterial(neck, look, 'r' + build, neck.map, new T.Color(...tint), CHIN[build]);
+      Object.assign(o.material, { polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }); // stays behind where both overlap
+      return;
     }
-  };
-  addHair(HAIR[look.hairStyle] || (build === 'f' ? 'Hair_Long' : 'Hair_SimpleParted'));
-  if (look.beard) addHair('Hair_Beard');
+    const base = new T.MeshStandardMaterial({ map: body.map, normalMap: body.normal, roughness: 0.62, metalness: 0 });
+    o.material = clothesMaterial(base, look, 'r' + build, body.map, new T.Color(...tint));
+  });
+  for (const o of drop) o.parent.remove(o);
+  for (const m of parts) {
+    const sk = new T.Skeleton(m.skeleton.bones.map((b) => bones[b.name] || b), m.skeleton.boneInverses);
+    const hair = /_opacity/.test(m.material.name);
+    m.material = hair
+      ? new T.MeshStandardMaterial({ map: head.hair, alphaTest: 0.4, side: T.DoubleSide, roughness: 0.75 })
+      // the head piece reaches down to the collarbones: paint the shirt on it too
+      : clothesMaterial(new T.MeshStandardMaterial({ map: head.map, normalMap: head.normal, roughness: 0.55 }), look, 'r' + build, head.map, new T.Color(1, 1, 1), 99, true);
+    m.castShadow = true; m.frustumCulled = false;
+    m.parent.remove(m); model.add(m); m.bind(sk, m.bindMatrix);
+  }
+  // face +z like the rest of the game (toes ahead of the heels)
+  model.updateMatrixWorld(true);
+  const toe = (bones.Bip01_R_Toe0 || bones.foot_r).getWorldPosition(new T.Vector3()), heel = bones.foot_r.getWorldPosition(new T.Vector3());
+  if (toe.z < heel.z) model.rotation.y = Math.PI;
   // skirt over painted shorts
   let skirt = null;
   if (look.bottom === 'skirt') {
