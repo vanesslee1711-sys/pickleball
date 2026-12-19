@@ -238,3 +238,16 @@ test('volley: standing just outside the kitchen in the path of a low ball, the p
   assert.equal(g.players.P.stroke.style, 'punch');
   assert.ok(Math.abs(g.players.P.y - 6.705) > 2.13, 'from outside the kitchen');
 });
+
+test('holding a shot button fills the power bar; letting go keeps that power', () => {
+  const g = createGame({ mode: 'ai', level: 'tb', seed: 9 });
+  g.phase = 'rally'; g.lastHitter = 'A'; g.rallyHits = 3; g.bounces = 0;
+  Object.assign(g.ball, { x: 3, y: 2, z: 1, vx: 0, vy: 2, vz: 3 });
+  g.step(1 / 120, inputs({ ...idle(), press: 'lob' }));
+  for (let k = 0; k < 59; k++) g.step(1 / 120, inputs());
+  assert.ok(Math.abs(g.players.P.charge - 0.5) < 0.03, `charge ${g.players.P.charge}`);
+  g.step(1 / 120, inputs({ ...idle(), release: true }));
+  const c = g.players.P.charge;
+  for (let k = 0; k < 30; k++) g.step(1 / 120, inputs());
+  assert.equal(g.players.P.charge, c, 'stays after letting go');
+});

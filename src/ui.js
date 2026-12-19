@@ -25,7 +25,7 @@ const fs = createFullscreen({ tg: window.Telegram?.WebApp?.initData ? window.Tel
 $('fsBtn').hidden = !fs.supported;
 document.querySelectorAll('[data-fs-only]').forEach((e) => { e.hidden = !fs.supported; });
 
-const HOW_TO = 'Ngón trái giữ cần "Di chuyển" để chạy. Khi bóng bay tới, sân hiện một vòng tròn: bấm kiểu đánh bên phải, nhân vật tự chạy vào vòng tròn và đánh khi bóng tới. Drive: đánh mạnh xoáy lên, sâu cuối sân (bóng cao thì thành Smash). Dink: đẩy nhẹ rơi vào bếp bên kia. Drop: bóng bổng nhẹ xoáy ngược từ cuối sân rơi vào bếp. Lob: bóng cao qua đầu đối thủ. Flick: lật cổ tay tấn công nhanh ở lưới. Nút trên cần di chuyển đổi Thuận tay / Trái tay (giữ nguyên tới khi bấm lại). Giữ nút đánh rồi kéo để ngắm hướng, thả tay để chốt. Đứng càng đúng vòng tròn, cú đánh càng chuẩn (hiện %). Máy tính: mũi tên chạy, 1 Drive, 2 Dink, 3 Drop, 4 Lob, 5 Flick, H đổi tay.';
+const HOW_TO = 'Ngón trái giữ cần "Di chuyển" để chạy. Khi bóng bay tới, sân hiện một vòng tròn: bấm kiểu đánh bên phải, nhân vật tự chạy vào vòng tròn và đánh khi bóng tới. Drive: đánh mạnh xoáy lên, sâu cuối sân (bóng cao thì thành Smash). Dink: đẩy nhẹ rơi vào bếp bên kia. Drop: bóng bổng nhẹ xoáy ngược từ cuối sân rơi vào bếp. Lob: bóng cao qua đầu đối thủ. Flick: lật cổ tay tấn công nhanh ở lưới. Nút trên cần di chuyển đổi Thuận tay / Trái tay (giữ nguyên tới khi bấm lại). Giữ nút đánh để lấy lực (cây lực phía trên nút), thả tay khi vạch nằm trong vùng xanh: non tay bóng ngắn, quá tay bóng dài ra ngoài. Trong lúc giữ có thể kéo để ngắm hướng. Đứng càng đúng vòng tròn, cú đánh càng chuẩn (hiện %). Máy tính: mũi tên chạy, 1 Drive, 2 Dink, 3 Drop, 4 Lob, 5 Flick, H đổi tay.';
 
 function show(id) {
   for (const s of screens) $(s).hidden = s !== id;

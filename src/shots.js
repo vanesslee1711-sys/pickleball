@@ -17,6 +17,18 @@ export const SHOTS = {
   flick: { name: 'Flick', cost: 12 },
 };
 export const HANDS = { fh: 'Thuận tay', bh: 'Trái tay' };
+/**
+ * Power bar (hold the button to fill it, let go to set it), like a football game's shot meter.
+ * Each shot has its own green zone: soft shots want a little, drives and lobs want more.
+ * Short of the zone the ball falls short (into the net if far off); past it the ball flies long (out).
+ */
+export const CHARGE_TIME = 1.0; // seconds to fill the bar
+export const SWEET = { drive: [0.5, 0.78], flick: [0.45, 0.75], dink: [0.22, 0.48], drop: [0.32, 0.58], lob: [0.5, 0.76] };
+/** How far outside the green zone a charge is: < 0 short, > 0 long, 0 in the zone. */
+export const chargeOff = (kind, c) => {
+  const [lo, hi] = SWEET[kind] || SWEET.drive;
+  return c < lo ? c - lo : c > hi ? c - hi : 0;
+};
 /** A drive or flick on a ball above this height (m) is an overhead smash. */
 export const SMASH_Z = 1.3;
 export const STAMINA_MAX = 100;
@@ -45,7 +57,7 @@ export const moveFactor = (stamina) => (stamina < 30 ? 0.75 : 1);
  * target, pace, flight time and spin. Depths are written for side P (hitting toward y=0)
  * and mirrored for A. `quality` 0..1: how well the body met the ball. `ballZ` = contact height.
  */
-export function planShot(kind, from, aim, stamina, rng, side, power = DEFAULT_POWER, quality = 1, ballZ = 0.6) {
+export function planShot(kind, from, aim, stamina, rng, side, power = DEFAULT_POWER, quality = 1, ballZ = 0.6, charge = null) {
   const m = (y) => (side === 'P' ? y : COURT.L - y);
   let { tx } = aim, ty, speed, minT = 0.3, spin = 0, err = 0, hard = false, smash = false, clear = 0.25;
   const T = (t) => { minT = t; speed = Math.hypot(tx - from.x, ty - from.y) / t; }; // soft shots are timed, not hit
@@ -63,6 +75,14 @@ export function planShot(kind, from, aim, stamina, rng, side, power = DEFAULT_PO
   } else { // lob
     ty = m(rand(rng, 0.4, 1.7)); T(rand(rng, 1.9, 2.3)); spin = 1.5; err = 0.3;
   }
+  // power bar: outside the green zone the ball goes short (toward the net) or long (past the baseline)
+  const off = charge == null ? 0 : chargeOff(kind, charge);
+  if (off) {
+    const soft = kind === 'dink' || kind === 'drop';
+    const d = m(ty) - off * (soft ? 7 : 8); // metres from the far baseline: smaller = deeper
+    ty = m(d); speed *= 1 + off * (soft ? 0.9 : 0.7);
+    if (minT > 0.3) minT *= 1 + off * 0.5;
+  }
   const pw = POWER[clampPower(power)];
   speed *= pw.f; err = Math.max(0, err + pw.err);
   const q = Math.max(0, Math.min(1, quality));
@@ -71,5 +91,5 @@ export function planShot(kind, from, aim, stamina, rng, side, power = DEFAULT_PO
   const cost = costFor(kind, power), tired = stamina < cost;
   if (tired) { err += 1.3; speed *= 0.7; hard = false; }
   if (err > 0) { tx += rand(rng, -err, err); ty += rand(rng, -err, err) * 0.6; }
-  return { tx, ty, speed, minT, spin, clear, cost, tired, hard, smash };
+  return { tx, ty, speed, minT, spin, clear, cost, tired, hard, smash, off };
 }

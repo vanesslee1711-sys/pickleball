@@ -2,7 +2,7 @@ import { COURT, clamp, other } from './court.js';
 import { makeRng, rand } from './rng.js';
 import { stepBall, aimShot } from './physics.js';
 import { createMatch, awardPoint, judgeBounce, netFault, serveSetup, serveTarget, serviceBox, canHit } from './rules.js';
-import { SHOTS, HANDS, SMASH_Z, planShot, spend, regen, moveFactor, clampPower, DEFAULT_POWER } from './shots.js';
+import { SHOTS, HANDS, SMASH_Z, CHARGE_TIME, chargeOff, planShot, spend, regen, moveFactor, clampPower, DEFAULT_POWER } from './shots.js';
 import { LEVELS, ladderLevel, LADDER_STAGES, moveTarget, aiShot } from './ai.js';
 import { predictSpot, predictAirSpot, predictVolleySpot, handOf, qualityOf, standFor, contactPoint, smashStand, smashContact, SMASH_TOP } from './controls.js';
 
@@ -31,7 +31,7 @@ function ladderEndMsg(stage, winner) {
   if (winner !== 'P') return `Máy thắng! Thử lại bậc ${stage}`;
   return stage >= LADDER_STAGES ? `Bạn đã chinh phục cả ${LADDER_STAGES} bậc!` : `Bạn thắng! Lên bậc ${stage + 1}`;
 }
-const newPlayer = () => ({ x: 3.05, y: 12, stamina: 100, shot: 'drive', hand: 'fh', swing: 0, queued: null, aim: null, locked: false, lastD: Infinity, auto: false, whiffAt: -1 });
+const newPlayer = () => ({ x: 3.05, y: 12, stamina: 100, shot: 'drive', hand: 'fh', swing: 0, queued: null, aim: null, locked: false, lastD: Infinity, auto: false, whiffAt: -1, charge: null, charging: false });
 const isHuman = (game, side) => side === 'P' || game.mode === 'local2';
 
 function label(game, side) {
@@ -41,7 +41,7 @@ function label(game, side) {
 
 function setupServe(game) {
   const s = serveSetup(game.match);
-  for (const side of ['P', 'A']) Object.assign(game.players[side], s[side], { swing: 0, queued: null, aim: null, locked: false, lastD: Infinity, auto: false, whiffAt: -1 });
+  for (const side of ['P', 'A']) Object.assign(game.players[side], s[side], { swing: 0, queued: null, aim: null, locked: false, lastD: Infinity, auto: false, whiffAt: -1, charge: null, charging: false });
   Object.assign(game.ball, s.ball, { vx: 0, vy: 0, vz: 0 });
   game.phase = 'serve'; game.lastHitter = null; game.bounces = 0; game.rallyHits = 0;
   game.hard = false; game.aiReply = undefined; game.serveBox = serviceBox(game.match); game.spot = game.spotGround = game.spotAir = game.spotVolley = null;
@@ -127,13 +127,16 @@ export function useBackhand(style, side, player, ball) {
 /** A human hit with the shot picked on the buttons, on the chosen hand, aimed by the drag; `dist` = ball to the ideal contact point. */
 function humanHit(game, side, dist) {
   const p = game.players[side], kind = p.queued || p.shot, q = qualityOf(dist + 0.15, REACH_HUMAN);
-  const plan = planShot(kind, p, aimFor(game, side, p.aim), p.stamina, game.rng, side, p.power, q, game.ball.z);
+  const plan = planShot(kind, p, aimFor(game, side, p.aim), p.stamina, game.rng, side, p.power, q, game.ball.z, p.charge);
   const hand = plan.smash ? 'Đập' : HANDS[p.hand];
   p.stamina = spend(p.stamina, kind, p.power);
   if (plan.tired) float(game, 'Mệt quá!', side);
+  else if (plan.off < 0) float(game, `Non tay! ${SHOTS[kind].name} ngắn`, side);
+  else if (plan.off > 0) float(game, `Quá tay! ${SHOTS[kind].name} dài`, side);
   else float(game, `${hand} · ${plan.smash ? 'Smash' : SHOTS[kind].name} ${Math.round(q * 100)}%`, side);
-  game.events.push({ type: 'quality', side, kind, hand, q });
-  p.queued = null; p.aim = null; p.locked = false; p.lastD = Infinity;
+  game.events.push({ type: 'quality', side, kind, hand, q, charge: p.charge, off: plan.off });
+  p.lastCharge = { kind, c: p.charge, off: plan.off, at: game.clock };
+  p.queued = null; p.aim = null; p.locked = false; p.lastD = Infinity; p.charge = null; p.charging = false;
   launch(game, side, plan.tx, plan.ty, plan.speed, plan.minT, plan.hard, { kind, spin: plan.spin, clear: plan.clear, hand: p.hand });
 }
 
@@ -149,7 +152,7 @@ function whiff(game, side) {
   const p = game.players[side], kind = p.queued, bh = p.hand === 'bh';
   p.swing = 0.32; p.backhand = bh;
   p.stroke = { style: strokeStyle(kind, game.ball.z, Math.abs(p.y - COURT.NET), 10, game.bounces === 0), backhand: bh, kind, at: game.clock };
-  p.queued = null; p.aim = null; p.locked = false; p.lastD = Infinity; p.whiffAt = game.rallyHits;
+  p.queued = null; p.aim = null; p.locked = false; p.lastD = Infinity; p.whiffAt = game.rallyHits; p.charge = null; p.charging = false;
   float(game, bh ? 'Trượt! Bóng bên thuận tay' : 'Trượt! Bóng bên trái tay', side);
   game.events.push({ type: 'whiff', side });
 }
@@ -200,9 +203,12 @@ function stepSide(game, side, inp, dt) {
     return;
   }
   // a shot button picks the shot; holding and dragging aims; letting go locks the direction
-  if (inp.press && SHOTS[inp.press]) { p.queued = p.shot = inp.press; p.aim = inp.aim || { x: 0, y: 0 }; p.locked = false; }
+  // holding the button fills the power bar; letting go sets it (and locks the aim)
+  if (inp.press && SHOTS[inp.press]) { p.queued = p.shot = inp.press; p.aim = inp.aim || { x: 0, y: 0 }; p.locked = false; p.charge = 0; p.charging = true; }
   if (inp.aim && p.queued && !p.locked) p.aim = inp.aim;
-  if (inp.release && p.queued) p.locked = true;
+  if (p.charging) p.charge = Math.min(1, p.charge + dt / CHARGE_TIME);
+  if (typeof inp.power === 'number' && p.queued) { p.charge = inp.power; p.charging = false; } // scripted players
+  if (inp.release && p.queued) { p.locked = true; p.charging = false; }
   // In the air or after the bounce? Drive/Flick on a high ball smashes it out of the air; otherwise a
   // player nearer to where the ball can be volleyed than to where it bounces takes it as a volley
   const inAir = game.bounces === 0 && game.lastHitter !== side && game.spotGround?.side === side;
@@ -236,7 +242,7 @@ function stepSide(game, side, inp, dt) {
   p.stamina = regen(p.stamina, dt, game.phase === 'rally');
 }
 
-const IDLE = { joy: null, press: null, aim: null, release: false, tap: false, hand: false };
+const IDLE = { joy: null, press: null, aim: null, release: false, tap: false, hand: false, power: null };
 /** Accepts the input shape from input.js; `shot` (a key pick) counts as a press. */
 function norm(i) {
   if (!i) return IDLE;

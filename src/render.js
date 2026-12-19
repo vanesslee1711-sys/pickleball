@@ -3,6 +3,7 @@ import { inKitchen } from './rules.js';
 /** A player in their kitchen with a ball still in the air coming to them: a volley there would be a fault. */
 export const volleyBanned = (game, side) => inKitchen(game.players[side]) && game.phase === 'rally' && game.lastHitter !== side && game.bounces === 0;
 import { suggestShot } from './coach.js';
+import { SWEET } from './shots.js';
 import { controlsLayout, aimPreview, standFor, smashStand } from './controls.js';
 import { drawPerson, charById, LOOKS, withOutfit } from './people.js';
 
@@ -115,11 +116,26 @@ function controlSet(ctx, v, game, set, side, vis, mirrorPt) {
   ctx.globalAlpha = 1;
   // hint line above the buttons, like "Lob thuận tay · Thả để chốt"
   let msg = '';
-  if (p.queued && game.phase === 'rally') msg = `${sp?.air && game.bounces === 0 ? 'Smash' : `${sp?.volley && game.bounces === 0 ? 'Vô-lê ' : ''}${NAMES[p.queued]} ${p.hand === 'bh' ? 'trái tay' : 'thuận tay'}`} · ${p.locked ? 'Đã chốt hướng' : 'Kéo để ngắm · Thả để chốt'}`;
+  if (p.queued && game.phase === 'rally' && p.charging) msg = 'Giữ nút để lấy lực · Thả tay ở vùng xanh';
+  else if (p.queued && game.phase === 'rally') msg = `${sp?.air && game.bounces === 0 ? 'Smash' : `${sp?.volley && game.bounces === 0 ? 'Vô-lê ' : ''}${NAMES[p.queued]} ${p.hand === 'bh' ? 'trái tay' : 'thuận tay'}`} · ${p.locked ? 'Đã chốt hướng' : 'Kéo để ngắm · Thả để chốt'}`;
   else if (mine && game.spotAir?.side === side && game.bounces === 0) msg = 'Bóng bổng! Bấm Smash để đập trên không';
   else if (mine && sp.volley && game.bounces === 0) msg = 'Vô-lê: bấm nút để đánh luôn trên không';
   else if (mine) msg = 'Bấm nút đánh · Di chuyển vào vòng tròn';
   const top = Math.min(...set.btns.filter((b) => b.kind !== 'hand').map((b) => b.cy - b.r));
+  // power bar: fills while the button is held; the green zone is the right power for that shot
+  const lc = p.lastCharge, recent = lc && lc.c != null && game.clock - lc.at < 0.9;
+  const bar = p.queued && p.charge != null ? { kind: p.queued, c: p.charge, live: p.charging } : recent ? { kind: lc.kind, c: lc.c, live: false, off: lc.off } : null;
+  if (bar) {
+    const [lo, hi] = SWEET[bar.kind] || SWEET.drive, bw = Math.min(190, v.W * 0.46), bh = 14, bx = v.W - 10 - bw, by = top - (msg ? 50 : 30);
+    ctx.fillStyle = 'rgba(12, 20, 28, .8)'; rr(ctx, bx - 4, by - 4, bw + 8, bh + 8, 9); ctx.fill();
+    ctx.fillStyle = 'rgba(98, 239, 160, .35)'; ctx.fillRect(bx + lo * bw, by, (hi - lo) * bw, bh);
+    const inZone = bar.c >= lo && bar.c <= hi;
+    ctx.fillStyle = bar.live ? '#ffffff' : inZone ? '#62efa0' : bar.c > hi ? '#ff7a59' : '#ffd166';
+    ctx.fillRect(bx, by + 3, bar.c * bw, bh - 6);
+    ctx.strokeStyle = '#7dffb0'; ctx.lineWidth = 2; ctx.strokeRect(bx + lo * bw, by, (hi - lo) * bw, bh);
+    ctx.font = `800 11px ${FONT}`; ctx.textAlign = 'left'; ctx.fillStyle = '#fff';
+    ctx.fillText(bar.live ? 'Lực' : inZone ? 'Chuẩn' : bar.c > hi ? 'Quá tay' : 'Non tay', bx - 2, by - 10);
+  }
   if (msg) {
     ctx.font = `700 12px ${FONT}`; ctx.textAlign = 'right';
     const w = ctx.measureText(msg).width + 16, x = v.W - 8, y = top - 16;

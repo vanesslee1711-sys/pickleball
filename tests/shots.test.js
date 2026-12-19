@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SHOTS, planShot, spend, regen, moveFactor, POWER, costFor, clampPower } from '../src/shots.js';
+import { SHOTS, planShot, spend, regen, moveFactor, POWER, costFor, clampPower, chargeOff } from '../src/shots.js';
 import { makeRng } from '../src/rng.js';
 import { aimShot, stepBall } from '../src/physics.js';
 
@@ -98,4 +98,17 @@ test('power: stronger setting hits faster, very strong counts as hard', () => {
 test('power: very strong when tired is weak and not hard', () => {
   const s = planShot('drive', from, aim, 5, makeRng(1), 'P', 5);
   assert.equal(s.tired, true); assert.equal(s.hard, false);
+});
+
+test('power bar: in the green zone the shot is as planned, short of it lands short, past it flies long', () => {
+  const from = { x: 3, y: 12 }, aim = { tx: 3, ty: 0, speed: 10 };
+  const at = (c) => planShot('drive', from, aim, 100, makeRng(4), 'P', 3, 1, 0.6, c);
+  const good = at(0.64), short = at(0.2), long = at(1);
+  assert.equal(good.off, 0);
+  assert.ok(short.off < 0 && short.ty > good.ty + 2, `short ${short.ty} vs ${good.ty}`);
+  assert.ok(long.off > 0 && long.ty < good.ty - 1.2, `long ${long.ty} vs ${good.ty}`);
+  assert.ok(long.speed > good.speed && short.speed < good.speed);
+  const dinkLong = planShot('dink', { x: 3, y: 9 }, aim, 100, makeRng(4), 'P', 3, 1, 0.4, 1);
+  assert.ok(dinkLong.ty < 4.575, `a dink hit too hard leaves the kitchen: ${dinkLong.ty}`);
+  assert.deepEqual([chargeOff('dink', 0.3), chargeOff('dink', 0.1) < 0, chargeOff('lob', 0.9) > 0], [0, true, true]);
 });
