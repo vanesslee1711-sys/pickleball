@@ -88,7 +88,7 @@ function frame(t) {
       const pick = (side, ch, out) => { const id = fx.chars?.[side]; return { look: withOutfit(id ? charById(id) : LOOKS[side], out), key: `${id}|${out}` }; };
       const a = pick('P', null, fx.outfits?.P), b = pick('A', null, fx.outfits?.A);
       r3d.draw(game, fx, step, { P: a.look, A: b.look, keyP: a.key, keyA: b.key }, courtById(fx.court));
-      const v3 = { W: view.W, H: view.H, cam: true, horizon: 0, proj: r3d.project, scale: r3d.project(3, 6.7, 0)[2] };
+      const v3 = { W: view.W, H: view.H, cam: true, horizon: 0, proj: r3d.project, scale: r3d.scale() };
       draw(ctx, game, v3, { ...fx, overlay: true });
     } else draw(ctx, game, view, fx);
   }

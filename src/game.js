@@ -7,7 +7,7 @@ import { LEVELS, ladderLevel, LADDER_STAGES, moveTarget, aiShot } from './ai.js'
 import { predictSpot, predictAirSpot, predictVolleySpot, handOf, qualityOf, standFor, contactPoint, smashStand, smashContact, SMASH_TOP } from './controls.js';
 
 const REACH_HUMAN = 1.15, REACH_AI = 1.0, RUN = 5.2;
-const POINT_PAUSE = 1.5, AI_SERVE_DELAY = 1.1;
+const POINT_PAUSE = 2.0, AI_SERVE_DELAY = 1.1;
 
 export function createGame({ mode = 'ai', level = 'tb', stage = 1, power = DEFAULT_POWER, seed = Date.now() } = {}) {
   const ladder = mode === 'ladder';
@@ -172,6 +172,10 @@ function endPoint(game, result) {
   const scored = awardPoint(game.match, result.winner);
   game.best = Math.max(game.best, game.rallyHits);
   game.phase = 'point'; game.timer = POINT_PAUSE;
+  // what the players react to (mood.js): who hit last, a smash, a whiff, a long rally
+  const lh = game.lastHitter, loser = other(result.winner), lp = game.players[loser];
+  game.lastPoint = { side: result.winner, reason: result.reason, at: game.clock, hitter: lh, hits: game.rallyHits,
+    smash: !!lh && game.players[lh].stroke?.style === 'smash', whiff: lp.whiffAt >= 0 && lp.whiffAt === game.rallyHits ? loser : null };
   game.msg = scored ? `Điểm cho ${label(game, result.winner)} · ${result.reason}`
     : `Đổi giao, ${label(game, result.winner)} giao · ${result.reason}`;
   game.events.push({ type: 'point', side: result.winner, reason: result.reason });

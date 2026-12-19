@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInput } from '../src/input.js';
-import { controlsLayout } from '../src/controls.js';
+import { controlsLayout, controlsPad, isLandscape } from '../src/controls.js';
 
 const W = 400, H = 800;
 const mk = (mode = 'local2') => createInput({ mode, layout: controlsLayout(W, H, mode), W, H });
@@ -68,4 +68,16 @@ test('the Thuận tay / Trái tay button switches hand and does not pick a shot 
   inp.onDown(ev(1, b.cx, b.cy)); inp.onUp(ev(1, b.cx, b.cy));
   const t = inp.take();
   assert.equal(t.P.hand, true); assert.equal(t.P.press, null); assert.equal(t.P.tap, false); assert.equal(t.P.joy, null);
+});
+test('phone turned sideways: joystick bottom left, buttons bottom right, all on screen, court not pushed up', () => {
+  const w = 844, h = 390;
+  assert.ok(isLandscape(w, h)); assert.ok(!isLandscape(390, 844));
+  const set = controlsLayout(w, h, 'ai').P;
+  assert.ok(set.joy.cx < w * 0.2 && set.joy.cy > h * 0.6);
+  for (const b of set.btns) {
+    assert.ok(b.cx - b.r >= 0 && b.cx + b.r <= w && b.cy - b.r >= 0 && b.cy + b.r <= h, `${b.kind} on screen`);
+    if (b.kind !== 'hand') assert.ok(b.cx > w * 0.7, `${b.kind} at the right`);
+  }
+  assert.ok(set.btns.find((b) => b.big).r >= 40, 'big enough for a thumb');
+  assert.equal(controlsPad(w, h, 'ai').bot, 0);
 });

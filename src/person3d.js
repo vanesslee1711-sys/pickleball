@@ -4,6 +4,7 @@
 import * as T from './vendor/three.js';
 import { COURT } from './court.js';
 import { strokeStyle as strokeStyleOf, useBackhand as useBackhandOf } from './game.js';
+import { reactionOf, faceOf } from './mood.js';
 
 const CX = COURT.W / 2;
 const M = (color, rough = 0.7) => new T.MeshStandardMaterial({ color, roughness: rough, metalness: 0 });
@@ -262,11 +263,11 @@ function paddleMesh(look) {
 // fn = which way the hitting face looks, ul/ll = free arm. drop = hips sink (knees bend to
 // match), lean = bend forward, yaw/hip = shoulder/hip turn (+ = right side back),
 // wide = stance width, stagger = left foot forward (+) or right foot forward (-).
-const NUM = ['drop', 'lean', 'yaw', 'hip', 'wide', 'stagger', 'lock'];
+const NUM = ['drop', 'lean', 'yaw', 'hip', 'wide', 'stagger', 'lock', 'hp', 'hs', 'jump']; // hp: head down, hs: head shake, jump: feet off the ground
 const VEC = ['ua', 'la', 'pd', 'fn', 'ul', 'll'];
 // measured from real players at the kitchen line (video, MediaPipe): feet ~1.7× shoulder width,
 // knees bent, elbows hanging close to the body, forearms forward, paddle up in front of the chest
-const BASE = { drop: 0.2, lean: 0.18, yaw: 0, hip: 0, wide: 0.38, stagger: 0.08, lock: 0,
+const BASE = { drop: 0.2, lean: 0.18, yaw: 0, hip: 0, wide: 0.38, stagger: 0.08, lock: 0, hp: 0, hs: 0, jump: 0,
   ua: [0.14, -0.88, 0.42], la: [-0.28, 0.2, 0.94], pd: [-0.1, 0.9, 0.4], fn: [0, 0, 1], ul: [0.16, -0.88, 0.42], ll: [-0.28, 0.12, 0.95] };
 const P = (o, base = BASE) => ({ ...base, ...o });
 /** Ready at the kitchen: knees bent, paddle up in front of the chest, free hand near the paddle. */
@@ -396,6 +397,36 @@ export const STROKES = {
 };
 STROKES.smash.bh = STROKES.smash.fh; STROKES.serve.bh = STROKES.serve.fh;
 
+// after the point (mood.js picks which); keys in seconds from the end of the point
+const RELAX = { drop: 0.04, lean: 0.06, yaw: 0, hip: 0, wide: 0.2, stagger: 0.05, hp: 0, hs: 0, jump: 0, ua: [0.2, -0.95, 0.2], la: [0.1, -0.5, 0.85], pd: [0.1, -0.1, 1], fn: [0, 0.3, 1], ul: [0.18, -0.96, 0.12], ll: [0.08, -0.7, 0.7] };
+const FIST_UP = { ul: [0.4, -0.4, 0.6], ll: [0.05, 0.8, 0.55] }, FIST_DOWN = { ul: [0.3, -0.85, 0.35], ll: [0.05, 0.25, 0.97] };
+const ARMS_UP = { ua: [0.35, 0.9, 0.15], la: [0.2, 0.97, 0.1], pd: [0.1, 1, 0.1], fn: [0, 0, 1], ul: [0.35, 0.9, 0.15], ll: [0.2, 0.97, 0.1] };
+const ON_HIPS = { ua: [0.7, -0.6, -0.25], la: [-0.7, -0.68, 0.2], pd: [0.15, -0.9, -0.4], fn: [1, 0, 0], ul: [0.7, -0.6, -0.25], ll: [-0.7, -0.68, 0.2] };
+export const REACT = {
+  // "Yes!": the free hand pumps a fist twice, a little crouch
+  fist: S([[0, { ...RELAX, drop: 0.12, lean: 0.1, yaw: 0.15, ...FIST_UP }], [0.45, { drop: 0.18, lean: 0.2, hp: 0.15, ...FIST_DOWN }],
+    [0.75, { drop: 0.12, lean: 0.12, hp: 0, ...FIST_UP }], [1.05, { drop: 0.17, lean: 0.18, hp: 0.12, ...FIST_DOWN }], [1.8, { ...RELAX, ll: [0.1, -0.2, 0.95] }]]),
+  // a big winner: both arms up, a jump, looking up
+  cheer: S([[0, { ...RELAX, lean: -0.08, hp: -0.25, wide: 0.24, ...ARMS_UP }], [0.18, { jump: 0.14, drop: 0 }], [0.36, { jump: 0, drop: 0.1 }],
+    [0.6, { drop: 0.04, ua: [0.45, 0.82, 0.3], la: [0.3, 0.9, 0.3], ul: [0.45, 0.82, 0.3], ll: [0.3, 0.9, 0.3] }], [1.1, { hp: -0.1, ...ARMS_UP }], [1.7, RELAX]]),
+  // the other side missed: a calm nod, a small fist low
+  nod: S([[0, { ...RELAX, ul: [0.25, -0.9, 0.25], ll: [0.1, 0.15, 0.98] }], [0.25, { hp: 0.25 }], [0.45, { hp: 0 }], [0.65, { hp: 0.2 }], [0.85, { hp: 0 }], [1.5, RELAX]]),
+  // own error: hands on hips, head down, a shake of the head
+  hips: S([[0, { ...RELAX, lean: 0.12, hp: 0.35, hs: 0.25, ...ON_HIPS }], [0.9, { hs: 0.2 }], [1.3, { hs: 0, hp: 0.4 }], [1.9, { hp: 0.3 }]]),
+  // swung and missed: the free hand to the head
+  headInHand: S([[0, { ...RELAX, lean: 0.1, hp: 0.25, hs: 0.2, ua: [0.15, -0.97, 0.1], la: [0.05, -0.8, 0.6], pd: [0, -0.6, 0.8], ul: [0.55, 0.6, 0.35], ll: [-0.9, 0.35, -0.2] }],
+    [1.0, { hs: 0.15 }], [1.4, { hs: 0, hp: 0.35, ul: [0.6, 0.55, 0.25], ll: [-0.9, 0.3, -0.3] }]]),
+  // the other side's winner: shoulders drop, head down, a small shake
+  sad: S([[0, { ...RELAX, lean: 0.08, hp: 0.35, hs: 0.12, ua: [0.12, -0.98, 0.1], la: [0.05, -0.85, 0.5], pd: [0, -0.5, 0.85], ul: [0.12, -0.98, 0.05], ll: [0.05, -0.9, 0.4] }],
+    [0.7, { hs: 0 }], [1.6, { hp: 0.28 }]]),
+  // match won: arms up, jumping (loops every 1.2 s)
+  champion: S([[0, { ...RELAX, lean: -0.08, hp: -0.25, wide: 0.24, ...ARMS_UP }], [0.2, { jump: 0.16, drop: 0 }], [0.4, { jump: 0, drop: 0.12 }],
+    [0.6, { drop: 0.04, ua: [0.5, 0.8, 0.3], ul: [0.5, 0.8, 0.3] }], [0.8, { jump: 0.14, drop: 0, ...ARMS_UP }], [1.0, { jump: 0, drop: 0.12 }], [1.2, { drop: 0.04 }]]),
+  // match lost: bent over, hands on the knees
+  slump: S([[0, { ...RELAX, lean: 0.12, hp: 0.4, ua: [0.12, -0.98, 0.1], la: [0.05, -0.85, 0.5], pd: [0, -0.5, 0.85], ul: [0.12, -0.98, 0.05], ll: [0.05, -0.9, 0.4] }],
+    [0.6, { lean: 0.65, drop: 0.2, wide: 0.26, hp: -0.15, ua: [0.12, -0.92, 0.2], la: [0.02, -0.95, -0.05], pd: [0.1, -0.3, 0.95], ul: [0.12, -0.92, 0.2], ll: [0.02, -0.95, -0.05] }]]),
+};
+
 export function blank() { const o = {}; for (const k of NUM) o[k] = 0; for (const k of VEC) o[k] = [0, 0, 0]; return o; }
 const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 export function lerpPose(a, b, t, out = blank()) {
@@ -427,7 +458,19 @@ export function strokePose(p, side, game, out) {
   const base = !(rally || game.phase === 'serve') ? IDLE : fromNet < 3.4 ? READY : READY_BACK;
   const sk = p.stroke, tau = sk ? clock - sk.at : -1;
   const keysOf = (style, bh) => STROKES[style][bh ? 'bh' : 'fh'];
-  if (p.debugStroke) { const d = p.debugStroke; return sample(keysOf(d.style, d.bh), d.s, out); } // pose gallery
+  if (p.debugStroke) { const d = p.debugStroke; return d.react ? sample(REACT[d.react], d.s, out) : sample(keysOf(d.style, d.bh), d.s, out); } // pose gallery
+  const re = reactionOf(game, side);
+  if (re) {
+    sample(REACT[re.kind], re.kind === 'champion' && re.t > 1.2 ? re.t % 1.2 : re.t, _react);
+    if (re.t >= 0.35) return lerpPose(_react, _react, 0, out);
+    strokeOrBase(p, side, game, base, sk, tau, keysOf, _from); // the follow-through flows into the reaction
+    return lerpPose(_from, _react, smooth(re.t / 0.35), out);
+  }
+  return strokeOrBase(p, side, game, base, sk, tau, keysOf, out);
+}
+const _react = blank(), _from = blank();
+function strokeOrBase(p, side, game, base, sk, tau, keysOf, out) {
+  const clock = game.clock || 0, rally = game.phase === 'rally', fromNet = Math.abs(p.y - COURT.NET);
   if (sk && tau >= 0) {
     const keys = keysOf(sk.style, sk.backhand), end = keys[keys.length - 1].t;
     if (tau < end) { sample(keys, tau, out); out.lock = tau < end * 0.6 ? 1 : 0; return out; }
@@ -450,7 +493,7 @@ export function strokePose(p, side, game, out) {
 }
 
 // 3ds Max Biped bone names -> the names the posing code uses
-const BIP = { pelvis: 'Pelvis', spine_01: 'Spine', spine_02: 'Spine1', spine_03: 'Spine2', Head: 'Head',
+const BIP = { pelvis: 'Pelvis', spine_01: 'Spine', spine_02: 'Spine1', spine_03: 'Spine2', neck: 'Neck', Head: 'Head',
   upperarm_r: 'R UpperArm', lowerarm_r: 'R Forearm', hand_r: 'R Hand', middle_01_r: 'R Finger2',
   upperarm_l: 'L UpperArm', lowerarm_l: 'L Forearm', hand_l: 'L Hand',
   thigh_r: 'R Thigh', calf_r: 'R Calf', foot_r: 'R Foot', thigh_l: 'L Thigh', calf_l: 'L Calf', foot_l: 'L Foot' };
@@ -461,6 +504,31 @@ function skinPixel(rgb) {
   return t;
 }
 const lin = (c) => ((c / 255) <= 0.04045 ? c / 255 / 12.92 : (((c / 255) + 0.055) / 1.055) ** 2.4);
+
+// facial expressions on the Rocketbox face bones: offsets in the head's own space, metres
+// (+x up, +y out of the face, z across: R side negative). Measured on close-ups of the faces.
+const FACE = {
+  smile: [['RMouthCorner', 0.012, 0, -0.006], ['LMouthCorner', 0.012, 0, 0.006], ['RCheek', 0.006, 0, 0], ['LCheek', 0.006, 0, 0], ['REyeBlinkBottom', 0.002, 0, 0], ['LEyeBlinkBottom', 0.002, 0, 0]],
+  frown: [['RInnerEyebrow', -0.007, 0, 0], ['LInnerEyebrow', -0.007, 0, 0], ['MMiddleEyebrow', -0.006, 0, 0], ['RMouthCorner', -0.008, 0, 0], ['LMouthCorner', -0.008, 0, 0]],
+  sad: [['RInnerEyebrow', 0.007, 0, 0], ['LInnerEyebrow', 0.007, 0, 0], ['ROuterEyebrow', -0.004, 0, 0], ['LOuterEyebrow', -0.004, 0, 0], ['RMouthCorner', -0.009, 0, 0], ['LMouthCorner', -0.009, 0, 0]],
+  focus: [['RInnerEyebrow', -0.005, 0, 0], ['LInnerEyebrow', -0.005, 0, 0], ['MMiddleEyebrow', -0.004, 0, 0], ['REyeBlinkTop', -0.003, 0, 0], ['LEyeBlinkTop', -0.003, 0, 0],
+    ['RMouthCorner', -0.002, 0, 0.002], ['LMouthCorner', -0.002, 0, -0.002]],
+  blink: [['REyeBlinkTop', -0.015, 0, 0], ['LEyeBlinkTop', -0.015, 0, 0], ['REyeBlinkBottom', 0.003, 0, 0], ['LEyeBlinkBottom', 0.003, 0, 0]],
+};
+const JAW_OPEN = 0.25; // radians around the jaw's own z axis
+/** The bone's local axis that points where the face looks in the rest pose (+z). */
+function forwardAxis(bone) {
+  bone.updateWorldMatrix(true, false);
+  const qw = bone.getWorldQuaternion(new T.Quaternion());
+  let best = null, bd = -2;
+  for (const a of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+    const v = new T.Vector3(...a), d = v.clone().applyQuaternion(qw).z;
+    if (d > bd) { bd = d; best = v; }
+  }
+  return best;
+}
+const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const clampA = (a, lo, hi) => Math.max(lo, Math.min(hi, a));
 
 function createRealPerson(look) {
   const build = look.build === 'f' ? 'f' : 'm';
@@ -521,6 +589,11 @@ function createRealPerson(look) {
   model.updateMatrixWorld(true);
   const wp = (b) => b.getWorldPosition(new T.Vector3());
   const rs = Math.sign(wp(bones.upperarm_r).x - wp(bones.upperarm_l).x) || -1; // +1 if the right arm is on +x
+  // face: rest positions of the bones the expressions move; where the head and eyes look
+  const faceRest = new Map();
+  for (const list of Object.values(FACE)) for (const [n] of list) { const b = bones['Bip01_' + n]; if (b && !faceRest.has(b)) faceRest.set(b, b.position.clone()); }
+  const jaw = bones.Bip01_MJaw, eyes = [bones.Bip01_REye, bones.Bip01_LEye].filter(Boolean);
+  const headFwd = bones.Head ? forwardAxis(bones.Head) : null, eyeFwd = eyes.map(forwardAxis);
 
   const q = new T.Quaternion(), q2 = new T.Quaternion(), v1 = new T.Vector3(), v2 = new T.Vector3(), rootQ = new T.Quaternion();
   /** Turn `bone` so the segment to `child` points along `dir` (in the person's own space: +z forward, +y up). */
@@ -550,13 +623,62 @@ function createRealPerson(look) {
     bone.parent.getWorldQuaternion(q); bone.quaternion.copy(q.invert().multiply(q2));
     bone.updateWorldMatrix(false, true);
   }
-  const st8 = { x: null, y: null, speed: 0, phase: 0, pose: null };
+  const st8 = { x: null, y: null, speed: 0, phase: 0, pose: null, look: null, lookW: 0, blinkAt: 1 + Math.random() * 3,
+    face: { smile: 0, open: 0, frown: 0, sad: 0, focus: 0 } };
+  const lv1 = new T.Vector3(), lv2 = new T.Vector3(), lq = new T.Quaternion(), lq2 = new T.Quaternion(), lq3 = new T.Quaternion(), invQ = new T.Quaternion();
   const R = (x) => x * rs, Lx = (x) => -x * rs; // right-side / left-side x
   const pose = blank(), target = blank();
   const toV = (a, out) => out.set(R(a[0]), a[1], a[2]);
 
+  /** Head and eyes follow the ball while it is in play; the face shows the mood; blinking. */
+  function lookAndFace(p, side, game, dt, clock) {
+    const b = game.ball, lp = game.lastPoint;
+    const watch = b && (game.phase === 'rally' || game.phase === 'serve' || (game.phase === 'point' && lp && clock - lp.at < 0.45));
+    st8.lookW += ((watch ? 1 : 0) - st8.lookW) * Math.min(1, dt * 6);
+    if (watch) {
+      lv1.set(b.x - CX, Math.max(0.05, b.z), b.y - COURT.NET);
+      if (!st8.look) st8.look = lv1.clone(); else st8.look.lerp(lv1, Math.min(1, dt * 14)); // the eyes trail a fast ball a little
+    }
+    const head = bones.Head, w = st8.lookW;
+    if (head && headFwd && st8.look && w > 0.01) {
+      head.updateWorldMatrix(true, false);
+      invQ.copy(rootQ).invert();
+      const d = lv1.copy(st8.look).sub(wp(head)).applyQuaternion(invQ);
+      const f = lv2.copy(headFwd).applyQuaternion(head.getWorldQuaternion(lq)).applyQuaternion(invQ);
+      const dy = clampA(wrapA(Math.atan2(d.x, d.z) - Math.atan2(f.x, f.z)), -1.1, 1.1);
+      const dp = clampA(Math.atan2(d.y, Math.hypot(d.x, d.z)) - Math.atan2(f.y, Math.hypot(f.x, f.z)), -0.6, 0.6);
+      if (bones.neck) twist(bones.neck, dy * 0.4 * w);
+      twist(head, dy * 0.6 * w); pitch(head, -dp * 0.8 * w);
+      // the eyes do the rest of the turn
+      eyes.forEach((eb, i) => {
+        eb.updateWorldMatrix(true, false);
+        const t = lv1.copy(st8.look).sub(wp(eb)).normalize();
+        eb.getWorldQuaternion(lq);
+        lq2.setFromUnitVectors(lv2.copy(eyeFwd[i]).applyQuaternion(lq), t);
+        const ang = 2 * Math.acos(Math.min(1, Math.abs(lq2.w))), lim = 0.4 * w;
+        lq3.set(0, 0, 0, 1).slerp(lq2, ang > lim ? lim / ang : 1);
+        lq.premultiply(lq3);
+        eb.parent.getWorldQuaternion(lq2);
+        eb.quaternion.copy(lq2.invert().multiply(lq));
+      });
+    }
+    // expression: ease toward the mood of the moment
+    const sp = game.spot;
+    let stroke = p.stroke ? { style: p.stroke.style, tau: clock - p.stroke.at } : null;
+    if (game.phase === 'rally' && sp && sp.side === side && game.lastHitter !== side) stroke = { style: null, tau: clock - sp.at };
+    const want = faceOf(game, side, stroke), fc = st8.face, k = Math.min(1, dt * 9);
+    for (const key in fc) fc[key] += (want[key] - fc[key]) * k;
+    if (clock > st8.blinkAt + 0.2 || clock < st8.blinkAt - 8) st8.blinkAt = clock + 1.8 + Math.random() * 3.5;
+    const bt = clock - st8.blinkAt, blink = bt > 0 && bt < 0.16 ? Math.sin((bt / 0.16) * Math.PI) : 0;
+    for (const [bn, r0] of faceRest) bn.position.copy(r0);
+    const add = (list, wt) => { if (wt < 0.01) return; for (const [n, x, y, z] of list) { const bn = bones['Bip01_' + n]; if (bn) { bn.position.x += x * wt; bn.position.y += y * wt; bn.position.z += z * wt; } } };
+    add(FACE.smile, fc.smile); add(FACE.frown, fc.frown); add(FACE.sad, fc.sad); add(FACE.focus, fc.focus * (1 - blink)); add(FACE.blink, blink);
+    if (jaw && fc.open > 0.01) { lq.setFromAxisAngle(lv1.set(0, 0, 1), fc.open * JAW_OPEN); jaw.quaternion.multiply(lq); }
+  }
+
   return {
     root,
+    face: st8.face,
     update(p, side, game, dt) {
       root.position.set(p.x - CX, 0, p.y - COURT.NET);
       root.rotation.y = side === 'P' ? Math.PI : 0;
@@ -584,14 +706,17 @@ function createRealPerson(look) {
       // running loosens the stance a little
       const run = m * (1 - pose.lock);
       const sink = pose.drop * (1 - run * 0.5) + Math.abs(Math.cos(st8.phase)) * 0.03 * run;
-      model.position.y = hop - sink;
+      model.position.y = hop - sink + pose.jump;
       // hips turn first, then the shoulders (the turn and the bend spread along the spine)
       twist(bones.pelvis, R(pose.hip)); pitch(bones.pelvis, pose.lean * 0.3);
       const upper = pose.yaw - pose.hip;
       twist(bones.spine_01, R(upper) * 0.35); pitch(bones.spine_01, pose.lean * 0.3);
       twist(bones.spine_02, R(upper) * 0.35); pitch(bones.spine_02, pose.lean * 0.25);
       twist(bones.spine_03, R(upper) * 0.3); pitch(bones.spine_03, pose.lean * 0.15);
-      if (bones.Head) { pitch(bones.Head, -pose.lean * 0.7); twist(bones.Head, -R(pose.yaw) * 0.7); }
+      const clock = game.clock || 0, breath = Math.sin(clock * 1.85) * (1 - run);
+      pitch(bones.spine_03, breath * 0.015); // breathing
+      if (bones.Head) { pitch(bones.Head, -pose.lean * 0.7 + pose.hp); twist(bones.Head, -R(pose.yaw) * 0.7 + pose.hs * Math.sin(clock * 14)); }
+      lookAndFace(p, side, game, dt, clock);
       // legs: knees bend so the hips can drop while the feet stay under the body
       const th = Math.acos(Math.max(0.3, 1 - Math.max(0.01, sink) / 0.86));
       for (const [thB, ca, ft, k] of [[bones.thigh_r, bones.calf_r, bones.foot_r, 1], [bones.thigh_l, bones.calf_l, bones.foot_l, -1]]) {

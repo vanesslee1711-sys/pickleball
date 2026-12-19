@@ -8,6 +8,7 @@ import { aimPreview, standFor, smashStand } from './controls.js';
 import { volleyBanned } from './render.js';
 import { stepBall } from './physics.js';
 import { createPerson, loadModels } from './person3d.js';
+import { closeUpOf, CLOSE_UP_AFTER } from './mood.js';
 
 const CX = COURT.W / 2;
 const V = (x, y, z = 0) => new T.Vector3(x - CX, z, y - COURT.NET);
@@ -278,11 +279,25 @@ export function createRenderer3D(canvas) {
     const target = (game.players.P.x - CX) * 0.9; // keep your player in view
     camX += (target - camX) * Math.min(1, dt * 6);
     const aspect = W / H, c = aspect < 1 ? CAM3.portrait : CAM3.wide;
-    camera.fov = c.fov; camera.aspect = aspect;
+    camera.aspect = aspect;
+    const star = closeUpOf(game);
+    if (star) { // after a point: cut to the player's face and body, slowly moving in
+      const pl = game.players[star], f = star === 'P' ? -1 : 1, t = ((game.clock - game.lastPoint.at - CLOSE_UP_AFTER) % 2.5) / 2.5;
+      const dist = 2.9 - 0.5 * t;
+      camera.fov = aspect < 1 ? 40 : 28;
+      camera.position.set(pl.x - CX - 0.5 * f, 1.5, pl.y - COURT.NET + f * dist);
+      camera.lookAt(pl.x - CX, 1.2, pl.y - COURT.NET);
+      camera.updateProjectionMatrix();
+      return;
+    }
+    camera.fov = c.fov;
     camera.position.set(camX, c.up, COURT.L - COURT.NET + c.back);
     camera.lookAt(camX * 0.5, 0, c.look);
     camera.updateProjectionMatrix();
+    courtScale = pxPerM(3, COURT.NET, 0);
   }
+  let courtScale = 40;
+  function pxPerM(x, y, z) { return H / (2 * Math.tan((camera.fov * Math.PI) / 360) * camera.position.distanceTo(V(x, y, z))); }
 
   // the ball's flight: a dotted arc to where it will land, and a mark on the spot
   const dots = new T.InstancedMesh(new T.SphereGeometry(0.025, 8, 6), new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.75, depthWrite: false }), 60);
@@ -331,10 +346,10 @@ export function createRenderer3D(canvas) {
     /** Court point -> CSS px on the canvas, plus px per metre there. */
     project(x, y, z = 0) {
       tmp.copy(V(x, y, z)).project(camera);
-      const d = camera.position.distanceTo(V(x, y, z));
-      const k = H / (2 * Math.tan((camera.fov * Math.PI) / 360) * d);
-      return [(tmp.x + 1) / 2 * W, (1 - tmp.y) / 2 * H, k];
+      return [(tmp.x + 1) / 2 * W, (1 - tmp.y) / 2 * H, pxPerM(x, y, z)];
     },
+    /** px per metre at the net in the normal court view (text sizes stay put during a close-up). */
+    scale: () => courtScale,
     /** debug: turn the photo surroundings (radians) */
     debugRot(r) { const sky = world?.getObjectByName('photoSky'); if (sky) sky.rotation.y = r; scene.environmentRotation.y = scene.backgroundRotation.y = r; },
     draw(game, fx, dt, looks, theme) {

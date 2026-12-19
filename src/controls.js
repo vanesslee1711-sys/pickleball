@@ -21,8 +21,11 @@ const mirror = (W, H, c) => ({ ...c, cx: W - c.cx, cy: H - c.cy });
  * P: joystick bottom-left, buttons bottom-right. In 2-player mode the top
  * player (A) gets the same set turned 180° at the top of the screen.
  */
+/** Phone turned sideways: the court fills the middle, thumbs at the two lower corners. */
+export const isLandscape = (W, H) => W > H * 1.25;
+
 export function controlsLayout(W, H, mode) {
-  const u = Math.min(W, H * 0.6);
+  const u = isLandscape(W, H) ? H * 0.95 : Math.min(W, H * 0.6); // sideways: a little bigger for the thumbs
   const R = Math.max(32, Math.min(50, u * 0.11)), r = R * 0.6, pad = 12;
   const big = { cx: W - pad - R - 6, cy: H - pad - R };
   const btns = BUTTONS.map((b) => {
@@ -42,7 +45,7 @@ export function controlsLayout(W, H, mode) {
 /** Screen space to keep clear of the court so the buttons don't cover your player. */
 export function controlsPad(W, H, mode) {
   const set = controlsLayout(W, H, mode).P, top = Math.min(...set.btns.filter((b) => b.kind !== 'hand').map((b) => b.cy - b.r));
-  const pad = Math.max(0, H - top - 40); // the area behind the baseline may sit under the buttons
+  const pad = isLandscape(W, H) ? 0 : Math.max(0, H - top - 40); // the area behind the baseline may sit under the buttons (sideways they sit beside the court)
   return mode === 'local2' ? { top: pad * 0.8, bot: pad * 0.8 } : { top: 0, bot: pad };
 }
 
