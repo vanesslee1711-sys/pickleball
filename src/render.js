@@ -323,14 +323,14 @@ export function draw(ctx, game, v, fx) {
   ctx.clearRect(0, 0, v.W, v.H);
   const theme = courtById(fx.court);
   const look = { P: withOutfit(fx.chars?.P ? charById(fx.chars.P) : LOOKS.P, fx.outfits?.P), A: withOutfit(fx.chars?.A ? charById(fx.chars.A) : LOOKS.A, fx.outfits?.A) };
-  court(ctx, v, theme);
+  if (!fx.overlay) court(ctx, v, theme); // in 3D the scene is drawn by WebGL underneath; this canvas is only the overlay
   // light up a kitchen while a player's feet are in it: no volleys from there
-  for (const side of ['P', 'A']) if (inKitchen(game.players[side])) {
+  for (const side of ['P', 'A']) if (!fx.overlay && inKitchen(game.players[side])) {
     const y0 = side === 'P' ? COURT.NET : COURT.NET - COURT.KITCHEN;
     ctx.fillStyle = 'rgba(255, 214, 64, 0.28)'; poly(ctx, v, rect(0, y0, COURT.W, y0 + COURT.KITCHEN)); ctx.fill();
   }
   const local2 = game.mode === 'local2';
-  for (const side of local2 ? ['P', 'A'] : ['P']) courtMarks(ctx, v, game, side);
+  if (!fx.overlay) for (const side of local2 ? ['P', 'A'] : ['P']) courtMarks(ctx, v, game, side);
   // far things first: sort by distance from the camera (court y)
   const items = [
     [game.players.A.y, () => player(ctx, v, game.players.A, look.A, false)],
@@ -339,7 +339,7 @@ export function draw(ctx, game, v, fx) {
     [game.players.P.y, () => player(ctx, v, game.players.P, look.P, true)],
   ];
   if (!v.cam) items[2][0] = game.ball.y < COURT.NET ? COURT.NET - 0.01 : 99; // top view: ball over the people, like before
-  items.sort((a, b) => a[0] - b[0]).forEach((it) => it[1]());
+  if (!fx.overlay) items.sort((a, b) => a[0] - b[0]).forEach((it) => it[1]());
   const lay = controlsLayout(v.W, v.H, game.mode);
   let topP = v.H - 22;
   if (game.phase !== 'end') {
@@ -366,7 +366,8 @@ export function draw(ctx, game, v, fx) {
   ctx.restore();
 
   for (const f of fx.floats) {
-    const [x, y] = v.proj(f.x, f.y, v.cam ? 2.1 : 0);
+    let [x, y] = v.proj(f.x, f.y, v.cam ? 2.1 : 0);
+    x = Math.max(90, Math.min(v.W - 90, x)); // keep the text on screen
     ctx.globalAlpha = Math.min(1, f.t * 2);
     ctx.font = `800 ${Math.round(Math.max(16, v.scale * 0.42))}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillText(f.text, x + 1, y + 2);

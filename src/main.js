@@ -1,14 +1,22 @@
 import { createGame } from './game.js';
 import { createInput } from './input.js';
-import { fitView, camView, draw } from './render.js';
+import { fitView, camView, draw, courtById } from './render.js';
+import { charById, withOutfit, LOOKS } from './people.js';
 import { controlsLayout, controlsPad } from './controls.js';
 
-const canvas = document.getElementById('c'), wrap = document.getElementById('wrap'), ctx = canvas.getContext('2d');
+const canvas3 = document.getElementById('c3'), canvas = document.getElementById('c'), wrap = document.getElementById('wrap'), ctx = canvas.getContext('2d');
 const debug = new URLSearchParams(location.search).has('debug');
 let view = fitView(1, 1), game = null, input = null;
 const fx = { floats: [], paused: false, best: 0, view: 'cam', camX: 3.05 };
 // camera behind your back for 1 player; 2 players on one phone keep the top-down view
 const useCam = () => game && game.mode !== 'local2' && fx.view !== 'top';
+// real 3D (WebGL) for the camera view; loaded on first use, the 2D camera is the fallback
+let r3d = null, r3dTried = false;
+function want3d() {
+  if (r3dTried || !useCam()) return;
+  r3dTried = true;
+  import('./render3d.js').then((m) => { r3d = m.createRenderer3D(canvas3); resize(); }).catch(() => { r3d = null; });
+}
 
 function resize() {
   const dpr = window.devicePixelRatio || 1, w = wrap.clientWidth, h = wrap.clientHeight;
@@ -16,6 +24,8 @@ function resize() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const pad = game ? controlsPad(w, h, game.mode) : { top: 0, bot: 0 };
   view = useCam() ? camView(w, h, fx.camX) : fitView(w, h, pad.top, pad.bot);
+  r3d?.resize(w, h, dpr);
+  canvas3.hidden = !(r3d && useCam());
   if (game) input?.configure({ layout: controlsLayout(w, h, game.mode), W: w, H: h });
 }
 const ro = new ResizeObserver(resize);
@@ -23,6 +33,7 @@ ro.observe(wrap);
 
 export function startGame(opts) {
   game = createGame({ ...opts, seed: Date.now() });
+  want3d();
   resize();
   input = createInput({ mode: game.mode, layout: controlsLayout(view.W, view.H, game.mode), W: view.W, H: view.H });
   fx.floats = []; fx.paused = false;
@@ -46,7 +57,7 @@ canvas.addEventListener('pointerup', (e) => input?.onUp(ptr(e)));
 canvas.addEventListener('pointercancel', (e) => input?.onCancel(ptr(e)));
 document.addEventListener('visibilitychange', () => { if (document.hidden && game && !fx.paused) { fx.paused = true; hooks.onHidden?.(); } });
 export const pause = (on) => { fx.paused = on; };
-export const setView = (v) => { fx.view = v === 'top' ? 'top' : 'cam'; resize(); };
+export const setView = (v) => { fx.view = v === 'top' ? 'top' : 'cam'; want3d(); resize(); };
 
 let last = performance.now();
 function frame(t) {
@@ -67,11 +78,20 @@ function frame(t) {
   const step = Math.min(0.05, 1 / 60);
   for (const f of fx.floats) { f.t -= step; f.y -= step * 0.8; }
   fx.floats = fx.floats.filter((f) => f.t > 0);
-  if (game && useCam()) { // the camera drifts a little after your player, like on TV
+  if (game && useCam() && !r3d) { // the camera drifts a little after your player, like on TV
     fx.camX += (3.05 + (game.players.P.x - 3.05) * 0.45 - fx.camX) * Math.min(1, step * 4);
     view = camView(view.W, view.H, fx.camX);
   }
-  if (game && !document.hidden) { fx.ctl = input.visual(); draw(ctx, game, view, fx); }
+  if (game && !document.hidden) {
+    fx.ctl = input.visual();
+    if (r3d && useCam()) {
+      const pick = (side, ch, out) => { const id = fx.chars?.[side]; return { look: withOutfit(id ? charById(id) : LOOKS[side], out), key: `${id}|${out}` }; };
+      const a = pick('P', null, fx.outfits?.P), b = pick('A', null, fx.outfits?.A);
+      r3d.draw(game, fx, step, { P: a.look, A: b.look, keyP: a.key, keyA: b.key }, courtById(fx.court));
+      const v3 = { W: view.W, H: view.H, cam: true, horizon: 0, proj: r3d.project, scale: r3d.project(3, 6.7, 0)[2] };
+      draw(ctx, game, v3, { ...fx, overlay: true });
+    } else draw(ctx, game, view, fx);
+  }
   requestAnimationFrame(frame);
 }
 resize();
