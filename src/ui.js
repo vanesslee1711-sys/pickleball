@@ -1,11 +1,11 @@
-import { startGame, getGame, getInput, fxState, hooks, pause } from './main.js';
+import { startGame, getGame, getInput, fxState, hooks, pause, setView } from './main.js';
 import { SHOTS, costFor, clampPower } from './shots.js';
 import { LADDER_STAGES } from './ai.js';
 import { storage, DEFAULT_SETTINGS } from './storage.js';
 import * as audio from './audio.js';
 import { initTelegram } from './telegram.js';
 import { createFullscreen } from './fullscreen.js';
-import { CHARACTERS, charById, drawPerson } from './people.js';
+import { CHARACTERS, charById, drawPerson, OUTFITS, withOutfit } from './people.js';
 import { COURTS, courtById, drawCourtThumb } from './render.js';
 
 initTelegram(window, { onDeactivate: () => { if (getGame()) pause(true); } });
@@ -25,7 +25,7 @@ const fs = createFullscreen({ tg: window.Telegram?.WebApp?.initData ? window.Tel
 $('fsBtn').hidden = !fs.supported;
 document.querySelectorAll('[data-fs-only]').forEach((e) => { e.hidden = !fs.supported; });
 
-const HOW_TO = 'Ngón trái giữ cần "Di chuyển" để chạy. Khi bóng bay tới, sân hiện một vòng tròn: bấm một nút đánh bên phải (Đánh, Bổng, Thả nhẹ, Đập mạnh), nhân vật tự chạy vào vòng tròn và đánh khi bóng tới. Giữ nút rồi kéo để ngắm hướng, thả tay để chốt. Đứng càng đúng vòng tròn, cú đánh càng chuẩn (hiện %). Nút nhấp nháy xanh là gợi ý. Máy tính: phím mũi tên để chạy, Space/J đánh, K bổng, L thả nhẹ, I đập.';
+const HOW_TO = 'Ngón trái giữ cần "Di chuyển" để chạy. Khi bóng bay tới, sân hiện một vòng tròn: bấm kiểu đánh bên phải, nhân vật tự chạy vào vòng tròn và đánh khi bóng tới. Drive: đánh mạnh xoáy lên, sâu cuối sân (bóng cao thì thành Smash). Dink: đẩy nhẹ rơi vào bếp bên kia. Drop: bóng bổng nhẹ xoáy ngược từ cuối sân rơi vào bếp. Lob: bóng cao qua đầu đối thủ. Flick: lật cổ tay tấn công nhanh ở lưới. Nút trên cần di chuyển đổi Thuận tay / Trái tay (giữ nguyên tới khi bấm lại). Giữ nút đánh để lấy lực (cây lực phía trên nút), thả tay khi vạch nằm trong vùng xanh: non tay bóng ngắn, quá tay bóng dài ra ngoài. Trong lúc giữ có thể kéo để ngắm hướng. Đứng càng đúng vòng tròn, cú đánh càng chuẩn (hiện %). Máy tính: mũi tên chạy, 1 Drive, 2 Dink, 3 Drop, 4 Lob, 5 Flick, H đổi tay.';
 
 function show(id) {
   for (const s of screens) $(s).hidden = s !== id;
@@ -47,7 +47,7 @@ function shotBar(el, side) {
 }
 shotBar($('shotsP'), 'P');
 shotBar($('shotsA'), 'A');
-// keyboard: arrows/WASD run · Space/J Đánh · K Bổng · L Thả nhẹ · I Đập mạnh (also 1–4)
+// keyboard: arrows/WASD run · 1–5 / Space J L U K I = Drive Dink Drop Lob Flick · H Thuận/Trái tay
 document.addEventListener('keydown', (e) => { if (e.repeat || !getGame() || !$('menu').hidden) return; if (getInput()?.keyDown(e.key)) e.preventDefault(); });
 document.addEventListener('keyup', (e) => getInput()?.keyUp(e.key));
 
@@ -55,6 +55,7 @@ function renderSettings() {
   document.querySelectorAll('[data-sound]').forEach((b) => b.classList.toggle('on', (b.dataset.sound === '1') === settings.sound));
   $('ctlHint').textContent = HOW_TO;
   document.querySelectorAll('[data-fs]').forEach((b) => b.classList.toggle('on', (b.dataset.fs === '1') === !!settings.fullscreen));
+  document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === (settings.view === 'top' ? 'top' : 'cam')));
   renderPower();
 }
 const POWER_HINT = {
@@ -82,10 +83,13 @@ function charPicker(el, key) {
   for (const ch of CHARACTERS) {
     const b = document.createElement('button');
     b.innerHTML = `<span></span><small></small>`;
-    b.querySelector('span').textContent = ch.name; b.querySelector('small').textContent = ch.tag.split(' · ')[1] || '';
+    b.querySelector('span').textContent = ch.name; b.querySelector('small').textContent = ch.tag.split(' · ')[0] || '';
     b.dataset.id = ch.id; b.setAttribute('aria-label', `${ch.name}, ${ch.tag}`);
-    thumb(b, 80, 96, (ctx) => drawPerson(ctx, 40, 90, 84, { x: 0, y: 0, swing: 0 }, ch, false));
-    b.addEventListener('click', () => { settings[key] = ch.id; save(); renderPicks(); });
+    // a portrait of the real 3D face; the drawn figure if the picture can't load
+    const img = new Image(); img.alt = ''; img.src = `src/assets/rbx/face_${ch.id}.webp`;
+    img.onerror = () => { img.remove(); thumb(b, 80, 96, (ctx) => drawPerson(ctx, 40, 90, 84, { x: 0, y: 0, swing: 0 }, ch, false)); };
+    b.prepend(img);
+    b.addEventListener('click', () => { settings[key] = ch.id; save(); buildOutfits(); renderPicks(); });
     el.append(b);
   }
 }
@@ -101,14 +105,28 @@ function courtPicker(el) {
     el.append(b);
   }
 }
+/** Clothes cards, each showing the chosen character wearing them. */
+function outfitPicker(el, charKey, key) {
+  el.innerHTML = '';
+  const ch = charById(settings[charKey]);
+  for (const o of OUTFITS) {
+    const b = document.createElement('button');
+    b.innerHTML = '<span></span>'; b.querySelector('span').textContent = o.name;
+    b.dataset.id = o.id; b.setAttribute('aria-label', `Quần áo ${o.name}`);
+    thumb(b, 80, 96, (ctx) => drawPerson(ctx, 40, 90, 84, { x: 0, y: 0, swing: 0 }, withOutfit(ch, o.id), false));
+    b.addEventListener('click', () => { settings[key] = o.id; save(); renderPicks(); });
+    el.append(b);
+  }
+}
+const buildOutfits = () => { outfitPicker($('pickOutfit'), 'char', 'outfit'); outfitPicker($('pickOppOutfit'), 'opp', 'oppOutfit'); };
 let picksBuilt = false;
 function renderPicks() {
-  if (!picksBuilt) { charPicker($('pickP'), 'char'); charPicker($('pickA'), 'opp'); courtPicker($('pickCourt')); picksBuilt = true; }
-  for (const [id, key] of [['pickP', 'char'], ['pickA', 'opp'], ['pickCourt', 'court']]) {
+  if (!picksBuilt) { charPicker($('pickP'), 'char'); charPicker($('pickA'), 'opp'); courtPicker($('pickCourt')); buildOutfits(); picksBuilt = true; }
+  for (const [id, key] of [['pickP', 'char'], ['pickA', 'opp'], ['pickCourt', 'court'], ['pickOutfit', 'outfit'], ['pickOppOutfit', 'oppOutfit']]) {
     $(id).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.id === settings[key]));
   }
 }
-const applyLooks = () => { fxState.chars = { P: settings.char, A: settings.opp }; fxState.court = settings.court; };
+const applyLooks = () => { fxState.chars = { P: settings.char, A: settings.opp }; fxState.outfits = { P: settings.outfit, A: settings.oppOutfit }; fxState.court = settings.court; fxState.view = settings.view === 'top' ? 'top' : 'cam'; };
 applyLooks();
 
 function begin(opts) {
@@ -134,6 +152,7 @@ document.querySelectorAll('[data-level]').forEach((b) => b.addEventListener('cli
   begin({ mode: 'ai', level: settings.level });
 }));
 document.querySelectorAll('[data-sound]').forEach((b) => b.addEventListener('click', () => { settings.sound = b.dataset.sound === '1'; audio.setMuted(!settings.sound); save(); renderSettings(); }));
+document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => { settings.view = b.dataset.view; save(); setView(settings.view); renderSettings(); }));
 document.querySelectorAll('[data-fs]').forEach((b) => b.addEventListener('click', () => { settings.fullscreen = b.dataset.fs === '1'; save(); renderSettings(); }));
 document.querySelectorAll('[data-power]').forEach((b) => b.addEventListener('click', () => {
   settings.power = clampPower(b.dataset.power); save(); getGame()?.setPower(settings.power); renderPower();

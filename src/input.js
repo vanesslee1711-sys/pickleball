@@ -5,8 +5,9 @@
 import { buttonAt, inJoyZone } from './controls.js';
 
 const TAP_PX = 15, DEAD = 0.12;
-const empty = () => ({ joy: null, press: null, aim: null, release: false, tap: false });
-const KEY_SHOT = { ' ': 'bt', j: 'bt', J: 'bt', k: 'bong', K: 'bong', l: 'tha', L: 'tha', i: 'manh', I: 'manh', 1: 'bong', 2: 'tha', 3: 'bt', 4: 'manh' };
+const empty = () => ({ joy: null, press: null, aim: null, release: false, tap: false, hand: false });
+const KEY_SHOT = { ' ': 'drive', j: 'drive', J: 'drive', l: 'dink', L: 'dink', u: 'drop', U: 'drop', k: 'lob', K: 'lob', i: 'flick', I: 'flick', 1: 'drive', 2: 'dink', 3: 'drop', 4: 'lob', 5: 'flick' };
+const KEY_HAND = new Set(['h', 'H', 'Shift']);
 const KEY_DIR = { ArrowLeft: [-1, 0], a: [-1, 0], A: [-1, 0], ArrowRight: [1, 0], d: [1, 0], D: [1, 0], ArrowUp: [0, -1], w: [0, -1], W: [0, -1], ArrowDown: [0, 1], s: [0, 1], S: [0, 1] };
 
 export function createInput({ mode, layout, W = 400, H = 800 }) {
@@ -36,6 +37,7 @@ export function createInput({ mode, layout, W = 400, H = 800 }) {
       const side = sideFor(e.y);
       const b = cfg.layout && buttonAt(cfg.layout, side, e.x, e.y);
       const base = { side, sx: e.x, sy: e.y, x: e.x, y: e.y, travel: 0 };
+      if (b?.kind === 'hand') { acc[side].hand = true; return; } // Thuận tay ↔ Trái tay
       if (b) {
         pointers.set(e.pointerId, { ...base, kind: 'btn', shot: b.kind });
         acc[side].press = b.kind; acc[side].aim = { x: 0, y: 0 };
@@ -66,6 +68,7 @@ export function createInput({ mode, layout, W = 400, H = 800 }) {
     },
     keyDown(key) {
       if (KEY_DIR[key]) { keys.add(key); return true; }
+      if (KEY_HAND.has(key)) { acc.P.hand = true; return true; }
       const shot = KEY_SHOT[key];
       if (!shot) return false;
       if (!keys.has(key)) { acc.P.press = shot; acc.P.aim = { x: 0, y: 0 }; acc.P.tap = true; }
