@@ -1,7 +1,7 @@
 import { startGame, getGame, getInput, fxState, hooks, pause, setView } from './main.js';
 import { SHOTS, costFor, clampPower } from './shots.js';
 import { LADDER_STAGES } from './ai.js';
-import { storage, DEFAULT_SETTINGS } from './storage.js';
+import { storage, DEFAULT_SETTINGS, VIEWS } from './storage.js';
 import * as audio from './audio.js';
 import { initTelegram } from './telegram.js';
 import { createFullscreen } from './fullscreen.js';
@@ -13,6 +13,9 @@ initTelegram(window, { onDeactivate: () => { if (getGame()) pause(true); } });
 const $ = (id) => document.getElementById(id);
 const screens = ['menu', 'levels', 'chon', 'settings', 'pauseMenu', 'endScreen'];
 let settings = { ...DEFAULT_SETTINGS, ...storage.get('pb.settings', {}) };
+// 2026-12-20: the TV camera became the default; move earlier players onto it once
+if (!settings.viewV) { settings.view = 'tv'; settings.viewV = 2; storage.set('pb.settings', settings); }
+if (!VIEWS.includes(settings.view)) settings.view = 'tv';
 let best = Number(storage.get('pb.best', 0)) || 0;
 const clampStage = (n) => Math.max(1, Math.min(LADDER_STAGES, Math.round(Number(n)) || 1));
 let ladderStage = clampStage(storage.get('pb.ladder', 1));
@@ -53,9 +56,11 @@ document.addEventListener('keyup', (e) => getInput()?.keyUp(e.key));
 
 function renderSettings() {
   document.querySelectorAll('[data-sound]').forEach((b) => b.classList.toggle('on', (b.dataset.sound === '1') === settings.sound));
+  document.querySelectorAll('[data-assist-run]').forEach((b) => b.classList.toggle('on', (b.dataset.assistRun === '1') === !!settings.assistRun));
+  document.querySelectorAll('[data-auto-swing]').forEach((b) => b.classList.toggle('on', (b.dataset.autoSwing === '1') === !!settings.autoSwing));
   $('ctlHint').textContent = HOW_TO;
   document.querySelectorAll('[data-fs]').forEach((b) => b.classList.toggle('on', (b.dataset.fs === '1') === !!settings.fullscreen));
-  document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === (settings.view === 'top' ? 'top' : 'cam')));
+  document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === settings.view));
   renderPower();
 }
 const POWER_HINT = {
@@ -126,13 +131,13 @@ function renderPicks() {
     $(id).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.id === settings[key]));
   }
 }
-const applyLooks = () => { fxState.chars = { P: settings.char, A: settings.opp }; fxState.outfits = { P: settings.outfit, A: settings.oppOutfit }; fxState.court = settings.court; fxState.view = settings.view === 'top' ? 'top' : 'cam'; };
+const applyLooks = () => { fxState.chars = { P: settings.char, A: settings.opp }; fxState.outfits = { P: settings.outfit, A: settings.oppOutfit }; fxState.court = settings.court; fxState.view = settings.view; };
 applyLooks();
 
 function begin(opts) {
   lastOpts = opts;
   applyLooks();
-  const g = startGame({ ...opts, power: settings.power });
+  const g = startGame({ ...opts, power: settings.power, assist: { run: settings.assistRun, swing: settings.autoSwing } });
   $('nP').textContent = g.mode === 'local2' ? 'Dưới' : 'Bạn';
   $('nA').textContent = g.mode === 'local2' ? 'Trên' : 'Máy';
   show(null);
@@ -151,6 +156,8 @@ document.querySelectorAll('[data-level]').forEach((b) => b.addEventListener('cli
   settings.level = b.dataset.level; save();
   begin({ mode: 'ai', level: settings.level });
 }));
+document.querySelectorAll('[data-assist-run]').forEach((b) => b.addEventListener('click', () => { settings.assistRun = b.dataset.assistRun === '1'; save(); renderSettings(); }));
+document.querySelectorAll('[data-auto-swing]').forEach((b) => b.addEventListener('click', () => { settings.autoSwing = b.dataset.autoSwing === '1'; save(); renderSettings(); }));
 document.querySelectorAll('[data-sound]').forEach((b) => b.addEventListener('click', () => { settings.sound = b.dataset.sound === '1'; audio.setMuted(!settings.sound); save(); renderSettings(); }));
 document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => { settings.view = b.dataset.view; save(); setView(settings.view); renderSettings(); }));
 document.querySelectorAll('[data-fs]').forEach((b) => b.addEventListener('click', () => { settings.fullscreen = b.dataset.fs === '1'; save(); renderSettings(); }));

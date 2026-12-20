@@ -201,6 +201,103 @@ function buildSurround(theme) {
   return g;
 }
 
+/** For the TV camera: a full stadium around the court. Stands with a crowd on three sides, boards
+ *  around the floor and light towers. The crowd is two instanced meshes (bodies and heads), so a
+ *  couple of thousand people cost two draw calls; `crowd.update()` makes them bob and cheer. */
+function buildStadium(theme) {
+  const g = new T.Group();
+  const fx0 = -6, fx1 = COURT.W + 6, fy0 = -7, fy1 = COURT.L + 7; // floor inside the boards
+  const floorCol = theme.id === 'beach' ? '#d9b77a' : theme.apron;
+  g.add(groundRect(-60, -60, COURT.W + 60, COURT.L + 60, mat('#2a2d36'), -0.04)); // concourse beyond the stands
+  g.add(groundRect(fx0, fy0, fx1, fy1, surface(floorCol), -0.02));
+  // boards with the court's name all round the floor
+  const boardTex = canvasTex(1024, 96, (c, w, h) => {
+    c.fillStyle = '#10243d'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#ffd23f'; c.fillRect(0, 0, w, 6); c.fillRect(0, h - 6, w, 6);
+    c.fillStyle = '#ffffff'; c.font = '800 58px "Baloo 2", system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('PICKLEBALL THƯ GIÃN', w * 0.3, h / 2 + 3);
+    c.fillStyle = '#7fd8ff'; c.fillText('• CHƠI VUI •', w * 0.78, h / 2 + 3);
+  });
+  boardTex.wrapS = T.RepeatWrapping;
+  const board = (x0, y0, x1, y1) => {
+    const len = Math.hypot(x1 - x0, y1 - y0), t = boardTex.clone();
+    t.repeat.set(Math.max(1, Math.round(len / 9)), 1); t.needsUpdate = true;
+    const m = new T.Mesh(new T.BoxGeometry(len, 0.9, 0.08), [mat('#0c1a2c'), mat('#0c1a2c'), mat('#0c1a2c'), mat('#0c1a2c'), new T.MeshStandardMaterial({ map: t, roughness: 0.6, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: 0.35 }), mat('#0c1a2c')]);
+    m.position.copy(V((x0 + x1) / 2, (y0 + y1) / 2, 0.45));
+    m.rotation.y = -Math.atan2(y1 - y0, x1 - x0) + Math.PI; // printed face toward the court
+    m.castShadow = true; g.add(m);
+  };
+  board(fx1, fy0, fx0, fy0); board(fx0, fy0, fx0, fy1); board(fx1, fy1, fx1, fy0); board(fx0, fy1, fx1, fy1);
+
+  // stands: rows of steps rising away from the court
+  const ROWS = 16, STEP_H = 0.42, STEP_D = 0.8, BASE = 1.0, SEAT = 0.56;
+  const stepMats = [mat('#3b4252'), mat('#444c5e')], seatCol = theme.id === 'arena' ? '#2b5fb4' : theme.id === 'beach' ? '#e0614a' : '#2b7a6f';
+  const seats = []; // {x, y, h, rot}
+  // a stand along the line (x0,y0)->(x1,y1), rising toward the outward normal (nx,ny)
+  const stand = (x0, y0, x1, y1, nx, ny, gap) => {
+    const len = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / len, uy = (y1 - y0) / len, rot = Math.atan2(nx, ny);
+    for (let r = 0; r < ROWS; r++) {
+      const off = gap + r * STEP_D, h = BASE + r * STEP_H;
+      const cx = (x0 + x1) / 2 + nx * (off + STEP_D / 2), cy = (y0 + y1) / 2 + ny * (off + STEP_D / 2);
+      const step = new T.Mesh(new T.BoxGeometry(len, h, STEP_D), stepMats[r % 2]);
+      step.position.copy(V(cx, cy, h / 2)); step.rotation.y = -Math.atan2(uy, ux); step.receiveShadow = true; g.add(step);
+      const strip = new T.Mesh(new T.BoxGeometry(len, 0.06, 0.32), mat(seatCol, { roughness: 0.6 }));
+      strip.position.copy(V(cx - nx * 0.12, cy - ny * 0.12, h + 0.03)); strip.rotation.y = step.rotation.y; g.add(strip);
+      for (let s = SEAT / 2; s < len; s += SEAT) seats.push({ x: x0 + ux * s + nx * (off + 0.3), y: y0 + uy * s + ny * (off + 0.3), h, rot });
+    }
+    // back wall with a light strip, so the top of the picture is the stadium, not the sky
+    const top = BASE + ROWS * STEP_H, off = gap + ROWS * STEP_D;
+    const wall = new T.Mesh(new T.BoxGeometry(len + 2, 4, 0.4), mat('#1b1f2a'));
+    wall.position.copy(V((x0 + x1) / 2 + nx * (off + 0.2), (y0 + y1) / 2 + ny * (off + 0.2), top + 2)); wall.rotation.y = -Math.atan2(uy, ux); g.add(wall);
+    const glow = new T.Mesh(new T.BoxGeometry(len, 0.18, 0.05), new T.MeshBasicMaterial({ color: '#cfe9ff' }));
+    glow.position.copy(V((x0 + x1) / 2 + nx * (off - 0.01), (y0 + y1) / 2 + ny * (off - 0.01), top + 1.2)); glow.rotation.y = wall.rotation.y; g.add(glow);
+  };
+  stand(fx0 - 3, fy0, fx1 + 3, fy0, 0, -1, 1.2);               // behind the far baseline
+  stand(fx0, fy1 + 1, fx0, fy0 - 1, -1, 0, 1.2);               // left side
+  stand(fx1, fy0 - 1, fx1, fy1 + 1, 1, 0, 1.2);                // right side
+
+  // the crowd: a body and a head per occupied seat, random shirts and skin tones
+  let seed = 11;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const people = seats.filter(() => rnd() < 0.86);
+  const bodyGeo = new T.CapsuleGeometry(0.16, 0.3, 3, 8); bodyGeo.scale(1.1, 1, 0.75); bodyGeo.translate(0, 0.32, 0);
+  const headGeo = new T.SphereGeometry(0.105, 10, 8); headGeo.scale(0.95, 1.1, 1); headGeo.translate(0, 0.74, 0.02);
+  const bodies = new T.InstancedMesh(bodyGeo, mat('#ffffff', { roughness: 0.9 }), people.length);
+  const heads = new T.InstancedMesh(headGeo, mat('#ffffff', { roughness: 0.7 }), people.length);
+  const shirts = ['#e8553a', '#2f6fb5', '#ffd23f', '#f4f4f4', '#3fbf6f', '#a99cff', '#1c1c22', '#ff8fb1', '#38c6d9', '#c7372f'].map((c) => new T.Color(c));
+  const skins = ['#f1c9a5', '#e8b48a', '#c98d62', '#9a6440', '#6e4428'].map((c) => new T.Color(c));
+  const hair = ['#1a1410', '#3a2618', '#6b4a2b', '#d8b26a'].map((c) => new T.Color(c));
+  const phase = new Float32Array(people.length), m4 = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), pos = new T.Vector3(), sc = new T.Vector3();
+  people.forEach((p, i) => {
+    phase[i] = rnd() * 6.28;
+    p.s = 0.9 + rnd() * 0.2;
+    bodies.setColorAt(i, shirts[Math.floor(rnd() * shirts.length)]);
+    heads.setColorAt(i, rnd() < 0.25 ? hair[Math.floor(rnd() * hair.length)] : skins[Math.floor(rnd() * skins.length)]); // some seen with caps or hair
+  });
+  const place = (t, cheer) => {
+    people.forEach((p, i) => {
+      const jump = cheer > 0 ? cheer * 0.35 * Math.max(0, Math.sin(t * 9 + phase[i])) : 0.025 * Math.sin(t * 1.7 + phase[i]);
+      q.setFromAxisAngle(up, p.rot); pos.copy(V(p.x, p.y, p.h + 0.02 + jump)); sc.setScalar(p.s);
+      m4.compose(pos, q, sc); bodies.setMatrixAt(i, m4); heads.setMatrixAt(i, m4);
+    });
+    bodies.instanceMatrix.needsUpdate = heads.instanceMatrix.needsUpdate = true;
+  };
+  place(0, 0);
+  bodies.computeBoundingSphere(); heads.computeBoundingSphere();
+  g.add(bodies, heads);
+  let last = 0;
+  g.userData.update = (t, cheer) => { if (t - last < 1 / 30) return; last = t; place(t, cheer); };
+
+  // light towers in the corners
+  const towerM = mat('#5a6070', { metalness: 0.5, roughness: 0.4 });
+  for (const [x, y] of [[fx0 - 6, fy0 - 6], [fx1 + 6, fy0 - 6], [fx0 - 6, fy1 + 8], [fx1 + 6, fy1 + 8]]) {
+    const pole = new T.Mesh(new T.CylinderGeometry(0.18, 0.25, 18, 10), towerM); pole.position.copy(V(x, y, 9)); g.add(pole);
+    const lamp = new T.Mesh(new T.BoxGeometry(2.6, 1.4, 0.3), new T.MeshBasicMaterial({ color: '#fffbe8' }));
+    lamp.position.copy(V(x, y, 18.4)); lamp.lookAt(V(CX, COURT.NET, 0)); g.add(lamp);
+  }
+  return g;
+}
+
 function skyTexture(theme) {
   return canvasTex(4, 256, (c, w, h) => {
     const g = c.createLinearGradient(0, 0, 0, h);
@@ -211,6 +308,8 @@ function skyTexture(theme) {
 }
 
 /** Camera behind your baseline: height, distance back, where it looks (court Z), field of view. */
+/** TV broadcast camera: high up behind your baseline, the whole court in view. `follow` pans with the ball. */
+export const CAM_TV = { portrait: { fov: 48, up: 13, back: 10, look: 1 }, wide: { fov: 40, up: 8.5, back: 10, look: 0.4 } };
 export const CAM3 = { portrait: { fov: 60, up: 3.6, back: 5.6, look: -2.6 }, wide: { fov: 44, up: 3.0, back: 5.0, look: -2.2 } };
 
 export function createRenderer3D(canvas) {
@@ -241,22 +340,41 @@ export function createRenderer3D(canvas) {
   airRing.rotation.x = -Math.PI / 2; scene.add(airRing); // a high ball: where it can be smashed out of the air
   const kitchenGlow = [0, 1].map(() => { const m = groundRect(0, 0, COURT.W, COURT.KITCHEN, new T.MeshBasicMaterial({ color: '#ffd640', transparent: true, opacity: 0.28, depthWrite: false }), 0.02); scene.add(m); return m; });
 
-  let world = null, themeId = null, W = 1, H = 1, camX = 0;
+  // a ring at your player's feet, so you always see who you control
+  const meRing = new T.Mesh(new T.RingGeometry(0.36, 0.44, 40), new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.75, depthWrite: false }));
+  meRing.rotation.x = -Math.PI / 2; scene.add(meRing);
+  let world = null, stadium = null, themeId = null, W = 1, H = 1, camX = 0;
   const people = { P: null, A: null }, lookKey = { P: '', A: '' };
   loadModels().then(() => { lookKey.P = lookKey.A = ''; }).catch(() => {});
 
   const pmrem = new T.PMREMGenerator(renderer), envCache = {};
-  function setTheme(theme) {
-    if (themeId === theme.id) return;
+  function setTheme(theme, view) {
+    const tv = view === 'tv' || view === 'follow', key = theme.id + (tv ? ':tv' : '');
+    if (themeId === key) return;
     if (world) scene.remove(world);
+    stadium = null;
+    if (tv) { // TV camera: the 3D stadium; the photo only lights the scene
+      world = new T.Group(); stadium = buildStadium(theme); world.add(stadium, buildCourt(theme)); scene.add(world);
+      scene.background = skyTexture(theme); scene.environment = null; scene.fog = null;
+      hemi.intensity = 1.0; sun.position.set(-4, 16, 8); sun.intensity = 2.2;
+      themeId = key;
+      const id = theme.id;
+      if (SCENES[id]) loadPano(id).then((pano) => {
+        if (themeId !== key) return;
+        envCache[id] ||= pmrem.fromEquirectangular(pano).texture;
+        scene.environment = envCache[id]; scene.environmentIntensity = SCENES[id].env * 0.8; scene.environmentRotation.y = SCENES[id].rot;
+        hemi.intensity = 0.5;
+      }).catch(() => {});
+      return;
+    }
     world = new T.Group(); world.add(buildSurround(theme)); world.add(buildCourt(theme)); scene.add(world);
     scene.background = skyTexture(theme); scene.environment = null;
     scene.fog = new T.Fog(theme.id === 'arena' ? '#14102a' : '#cfe8f7', 40, 140);
     hemi.intensity = theme.id === 'arena' ? 0.8 : 1.1;
-    themeId = theme.id;
+    themeId = key;
     const id = theme.id;
     if (SCENES[id]) loadPano(id).then((pano) => {
-      if (themeId !== id) return;
+      if (themeId !== key) return;
       scene.remove(world);
       world = new T.Group(); world.add(buildPhotoSurround(theme, pano)); world.add(buildCourt(theme)); scene.add(world);
       envCache[id] ||= pmrem.fromEquirectangular(pano).texture;
@@ -277,10 +395,14 @@ export function createRenderer3D(canvas) {
     lookKey[side] = key;
   }
 
-  function placeCamera(game, dt) {
-    const target = (game.players.P.x - CX) * 0.9; // keep your player in view
-    camX += (target - camX) * Math.min(1, dt * 6);
-    const aspect = W / H, c = aspect < 1 ? CAM3.portrait : CAM3.wide;
+  let camZ = 0;
+  function placeCamera(game, dt, view) {
+    const tv = view === 'tv' || view === 'follow';
+    const b = game.ball, follow = view === 'follow' && game.phase !== 'end';
+    const target = tv ? (follow ? (b.x - CX) * 0.55 : 0) : (game.players.P.x - CX) * 0.9; // TV: steady or after the ball; behind: keep your player in view
+    camX += (target - camX) * Math.min(1, dt * (tv ? 2.5 : 6));
+    camZ += ((follow ? (b.y - COURT.NET) * 0.18 : 0) - camZ) * Math.min(1, dt * 2);
+    const aspect = W / H, c = tv ? (aspect < 1 ? CAM_TV.portrait : CAM_TV.wide) : (aspect < 1 ? CAM3.portrait : CAM3.wide);
     camera.aspect = aspect;
     const star = closeUpOf(game);
     if (star) { // after a point: cut to the player's face and body, slowly moving in
@@ -293,8 +415,8 @@ export function createRenderer3D(canvas) {
       return;
     }
     camera.fov = c.fov;
-    camera.position.set(camX, c.up, COURT.L - COURT.NET + c.back);
-    camera.lookAt(camX * 0.5, 0, c.look);
+    camera.position.set(camX, c.up, COURT.L - COURT.NET + c.back + camZ);
+    camera.lookAt(camX * (tv ? 0.8 : 0.5), 0, c.look + camZ);
     camera.updateProjectionMatrix();
     courtScale = pxPerM(3, COURT.NET, 0);
   }
@@ -350,14 +472,21 @@ export function createRenderer3D(canvas) {
       tmp.copy(V(x, y, z)).project(camera);
       return [(tmp.x + 1) / 2 * W, (1 - tmp.y) / 2 * H, pxPerM(x, y, z)];
     },
+    /** CSS px on the canvas -> the court point on the ground under it (null: above the horizon). */
+    toCourt(sx, sy) {
+      tmp.set((sx / W) * 2 - 1, 1 - (sy / H) * 2, 0.5).unproject(camera).sub(camera.position);
+      if (tmp.y >= -1e-4) return null;
+      const t = -camera.position.y / tmp.y;
+      return { x: camera.position.x + tmp.x * t + CX, y: camera.position.z + tmp.z * t + COURT.NET };
+    },
     /** px per metre at the net in the normal court view (text sizes stay put during a close-up). */
     scale: () => courtScale,
     /** debug: turn the photo surroundings (radians) */
     debugRot(r) { const sky = world?.getObjectByName('photoSky'); if (sky) sky.rotation.y = r; scene.environmentRotation.y = scene.backgroundRotation.y = r; },
     draw(game, fx, dt, looks, theme) {
-      setTheme(theme);
+      setTheme(theme, fx.view);
       setLook('P', looks.P, looks.keyP); setLook('A', looks.A, looks.keyA);
-      placeCamera(game, dt);
+      placeCamera(game, dt, fx.view);
       for (const side of ['P', 'A']) people[side].update(game.players[side], side, game, dt);
       const b = game.ball; ball.position.copy(V(b.x, b.y, Math.max(0.06, b.z)));
       ball.visible = game.phase !== 'end';
@@ -367,19 +496,25 @@ export function createRenderer3D(canvas) {
       const air = game.spotAir, airShow = !!(show && air && air.side === 'P' && !sp.air && game.bounces === 0);
       airRing.visible = airShow;
       if (airShow) { const a = smashStand('P', air); airRing.position.copy(V(a.x, a.y, 0.027)); airRing.material.opacity = 0.45 + 0.45 * (0.5 + 0.5 * Math.sin(performance.now() / 160)); }
-      ring.visible = fill.visible = !!show; aim.visible = !!(show && p.queued);
+      ring.visible = fill.visible = !!show; aim.visible = !!(show && (p.queued || p.aimLive));
       if (show) {
         const st = sp.air ? smashStand('P', sp) : sp.z > 1.3 ? sp : standFor('P', sp, p.hand); // stand so the ball comes to the chosen hand
         const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160), inside = Math.hypot(p.x - st.x, p.y - st.y) < 0.5;
         ring.position.copy(V(st.x, st.y, 0.026)); fill.position.copy(V(st.x, st.y, 0.024));
         ring.material.opacity = inside ? 1 : 0.55 + 0.45 * pulse; fill.material.opacity = inside ? 0.35 : 0.15;
         ring.material.color.set(sp.air ? '#ffb26b' : sp.volley ? '#8fd3ff' : '#7dffb0'); fill.material.color.set(sp.air ? '#ffb26b' : sp.volley ? '#8fd3ff' : '#62efa0');
-        if (p.queued) { const t = aimPreview(game, 'P', p.aim, p.queued); aim.position.copy(V(t.x, t.y, 0.028)); aim.material.color.set(p.locked ? '#ffffff' : '#7dffb0'); }
+        if (p.queued || p.aimLive) { const t = aimPreview(game, 'P', p.queued ? p.aim : p.aimLive, p.queued || p.shot); aim.position.copy(V(t.x, t.y, 0.028)); aim.material.color.set(p.locked ? '#ffffff' : '#7dffb0'); }
       }
       const inK = (pl) => volleyBanned(game, pl === game.players.P ? 'P' : 'A'); // yellow only while a volley there would be a fault
       kitchenGlow[0].visible = inK(game.players.P); kitchenGlow[0].position.copy(V(CX, COURT.NET + COURT.KITCHEN / 2, 0.02));
       kitchenGlow[1].visible = inK(game.players.A); kitchenGlow[1].position.copy(V(CX, COURT.NET - COURT.KITCHEN / 2, 0.02));
       flightPath(game);
+      const P = game.players.P;
+      meRing.visible = game.phase !== 'end' && !closeUpOf(game); meRing.position.copy(V(P.x, P.y, 0.022));
+      if (stadium) { // the crowd jumps up for a couple of seconds after each point
+        const lp = game.lastPoint, since = lp ? game.clock - lp.at : 9;
+        stadium.userData.update(performance.now() / 1000, since < 2.2 ? 1 - since / 2.2 : 0);
+      }
       renderer.render(scene, camera);
     },
   };

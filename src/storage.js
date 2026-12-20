@@ -11,4 +11,6 @@ export function createStorage(backend) {
 }
 let ls; try { ls = globalThis.localStorage; } catch { ls = undefined; }
 export const storage = createStorage(ls);
-export const DEFAULT_SETTINGS = { control: 'A', sound: true, level: 'tb', fullscreen: false, power: 3, char: 'linh', opp: 'khang', court: 'park', view: 'cam', outfit: 'goc', oppOutfit: 'goc' };
+/** Camera views: TV broadcast (fixed), TV following the ball, low behind the player, 2D from above. */
+export const VIEWS = ['tv', 'follow', 'cam', 'top'];
+export const DEFAULT_SETTINGS = { control: 'A', sound: true, level: 'tb', fullscreen: false, power: 3, char: 'linh', opp: 'khang', court: 'park', view: 'tv', assistRun: false, autoSwing: false, outfit: 'goc', oppOutfit: 'goc' };

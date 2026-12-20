@@ -6,7 +6,7 @@
 <title>Pickleball thư giãn</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=2026.12.20-1">
+<link rel="stylesheet" href="style.css?v=2026.12.20-2">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -57,7 +57,12 @@
   <div class="seg seg5"><button data-power="1">Rất nhẹ</button><button data-power="2">Nhẹ</button><button data-power="3">Vừa</button><button data-power="4">Mạnh</button><button data-power="5">Rất mạnh</button></div>
   <p class="hint" data-power-hint></p>
   <p class="label">Góc nhìn</p>
-  <div class="seg"><button data-view="cam">Sau lưng</button><button data-view="top">Từ trên xuống</button></div>
+  <div class="seg seg4"><button data-view="tv">Truyền hình</button><button data-view="follow">Theo bóng</button><button data-view="cam">Sau lưng</button><button data-view="top">Từ trên</button></div>
+  <p class="label">Tự chạy tới bóng</p>
+  <div class="seg"><button data-assist-run="1">Bật</button><button data-assist-run="0">Tắt</button></div>
+  <p class="label">Tự vung vợt</p>
+  <div class="seg"><button data-auto-swing="1">Bật</button><button data-auto-swing="0">Tắt</button></div>
+  <p class="hint">Trên máy tính: phím mũi tên để chạy, rê chuột lên sân bên kia để ngắm, bấm chuột để đánh.</p>
   <p class="label" data-fs-only>Toàn màn hình khi chơi</p>
   <div class="seg" data-fs-only><button data-fs="1">Bật</button><button data-fs="0">Tắt</button></div>
   <p class="label">Âm thanh</p>
@@ -82,7 +87,7 @@
 /* Loads the game so a new version always arrives, even where Telegram keeps old files.
    Each release: bump V here, in style.css?v= above and in src/version.json (a test checks). */
 (function () {
-  var V = '2026.12.20-1';
+  var V = '2026.12.20-2';
   var JS = ['ai', 'audio', 'coach', 'controls', 'court', 'fullscreen', 'game', 'input', 'main', 'mood',
     'people', 'person3d', 'physics', 'render', 'render3d', 'rng', 'rules', 'shots', 'storage', 'telegram',
     'ui', 'vendor/three'];

@@ -3,11 +3,13 @@ import { createInput } from './input.js';
 import { fitView, camView, draw, courtById } from './render.js';
 import { charById, withOutfit, LOOKS } from './people.js';
 import { controlsLayout, controlsPad } from './controls.js';
+import { VIEWS } from './storage.js';
+import { COURT } from './court.js';
 
 const canvas3 = document.getElementById('c3'), canvas = document.getElementById('c'), wrap = document.getElementById('wrap'), ctx = canvas.getContext('2d');
 const debug = new URLSearchParams(location.search).has('debug');
 let view = fitView(1, 1), game = null, input = null;
-const fx = { floats: [], paused: false, best: 0, view: 'cam', camX: 3.05 };
+const fx = { floats: [], paused: false, best: 0, view: 'tv', camX: 3.05 };
 // camera behind your back for 1 player; 2 players on one phone keep the top-down view
 const useCam = () => game && game.mode !== 'local2' && fx.view !== 'top';
 // real 3D (WebGL) for the camera view; loaded on first use, the 2D camera is the fallback
@@ -45,19 +47,28 @@ export const getGame = () => game;
 export const fxState = fx;
 export const hooks = { onEvents: null };
 
-const ptr = (e) => { const r = canvas.getBoundingClientRect(); return { pointerId: e.pointerId, x: e.clientX - r.left, y: e.clientY - r.top }; };
+const ptr = (e) => { const r = canvas.getBoundingClientRect(); return { pointerId: e.pointerId, x: e.clientX - r.left, y: e.clientY - r.top, type: e.pointerType }; };
 canvas.addEventListener('pointerdown', (e) => {
   if (!input) return;
   canvas.setPointerCapture(e.pointerId);
   if (fx.paused) { fx.paused = false; return; }
   input.onDown(ptr(e));
 });
-canvas.addEventListener('pointermove', (e) => input?.onMove(ptr(e)));
+canvas.addEventListener('pointermove', (e) => {
+  if (!input) return;
+  const pt = ptr(e);
+  input.onMove(pt);
+  if (e.pointerType === 'mouse' && game?.mode !== 'local2') { // the mouse over the far court aims (3D views)
+    const c = r3d && useCam() ? r3d.toCourt(pt.x, pt.y) : null;
+    input.setMouseAim(c && c.y < COURT.NET && c.y > -1.5 && c.x > -1 && c.x < COURT.W + 1 ? c.x : null);
+  }
+});
+canvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') input?.setMouseAim(null); });
 canvas.addEventListener('pointerup', (e) => input?.onUp(ptr(e)));
 canvas.addEventListener('pointercancel', (e) => input?.onCancel(ptr(e)));
 document.addEventListener('visibilitychange', () => { if (document.hidden && game && !fx.paused) { fx.paused = true; hooks.onHidden?.(); } });
 export const pause = (on) => { fx.paused = on; };
-export const setView = (v) => { fx.view = v === 'top' ? 'top' : 'cam'; want3d(); resize(); };
+export const setView = (v) => { fx.view = VIEWS.includes(v) ? v : 'tv'; want3d(); resize(); };
 
 let last = performance.now();
 function frame(t) {
