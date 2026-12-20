@@ -6,7 +6,7 @@
 <title>Pickleball thư giãn</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2026.12.20-1">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -78,6 +78,38 @@
   <button class="big" id="againBtn">Chơi lại</button>
   <button data-go="menu">Về menu</button>
 </section>
-<script type="module" src="src/ui.js"></script>
+<script>
+/* Loads the game so a new version always arrives, even where Telegram keeps old files.
+   Each release: bump V here, in style.css?v= above and in src/version.json (a test checks). */
+(function () {
+  var V = '2026.12.20-1';
+  var JS = ['ai', 'audio', 'coach', 'controls', 'court', 'fullscreen', 'game', 'input', 'main', 'mood',
+    'people', 'person3d', 'physics', 'render', 'render3d', 'rng', 'rules', 'shots', 'storage', 'telegram',
+    'ui', 'vendor/three'];
+  var q = new URLSearchParams(location.search);
+  function boot() {
+    var base = new URL('src/', location.href).href, map = { imports: {} };
+    JS.forEach(function (m) { map.imports[base + m + '.js'] = base + m + '.js?v=' + V; });
+    var im = document.createElement('script');
+    im.type = 'importmap';
+    im.textContent = JSON.stringify(map);
+    document.head.appendChild(im);
+    var s = document.createElement('script');
+    s.type = 'module';
+    s.src = 'src/ui.js?v=' + V;
+    document.body.appendChild(s);
+  }
+  // This page itself may be an old copy: ask the server which version is live, bypassing every cache.
+  fetch('src/version.json?t=' + Date.now(), { cache: 'no-store' })
+    .then(function (r) { return r.json(); })
+    .then(function (live) {
+      if (live.v && live.v !== V && q.get('v') !== live.v) {
+        q.set('v', live.v);
+        location.replace(location.pathname + '?' + q + location.hash);
+      } else boot();
+    })
+    .catch(boot);
+})();
+</script>
 </body>
 </html>
