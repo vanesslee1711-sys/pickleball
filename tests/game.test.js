@@ -251,3 +251,61 @@ test('holding a shot button fills the power bar; letting go keeps that power', (
   for (let k = 0; k < 30; k++) g.step(1 / 120, inputs());
   assert.equal(g.players.P.charge, c, 'stays after letting go');
 });
+
+// Like the reference game: options to run to the ball and to swing by itself; the mouse aims.
+const toMyBall = (g) => {
+  g.step(1 / 120, inputs({ ...idle(), tap: true })); // I serve, the computer returns
+  for (let t = 0; t < 3 && g.lastHitter !== 'A'; t += 1 / 120) { g.step(1 / 120, inputs()); g.events.length = 0; }
+  assert.equal(g.lastHitter, 'A'); assert.equal(g.spot?.side, 'P');
+};
+const playOut = (g, inp = () => inputs()) => {
+  let hit = null;
+  for (let t = 0; t < 4 && g.lastHitter === 'A' && g.phase === 'rally'; t += 1 / 120) {
+    g.step(1 / 120, inp());
+    for (const e of g.events) if (e.type === 'quality') hit = e;
+    g.events.length = 0;
+  }
+  return hit;
+};
+test('options off: no press, no run, no hit', () => {
+  const g = createGame({ mode: 'ai', level: 'tb', seed: 5 });
+  toMyBall(g);
+  assert.equal(playOut(g), null);
+  assert.notEqual(g.lastHitter, 'P');
+});
+test('"Tự chạy tới bóng" runs into the circle without a press; "Tự vung vợt" then hits with the shot picked', () => {
+  const g = createGame({ mode: 'ai', level: 'tb', seed: 5, assist: { run: true, swing: true } });
+  g.players.P.shot = 'dink';
+  toMyBall(g);
+  const hit = playOut(g);
+  assert.equal(g.lastHitter, 'P');
+  assert.equal(hit.kind, 'dink');
+  assert.ok(hit.q > 0.6, `quality ${hit.q}`);
+});
+test('run assist alone moves toward the ball but does not swing', () => {
+  const g = createGame({ mode: 'ai', level: 'tb', seed: 5, assist: { run: true } });
+  toMyBall(g);
+  const sp = { ...g.spot }, d0 = Math.hypot(g.players.P.x - sp.x, g.players.P.y - sp.y);
+  for (let k = 0; k < 30; k++) { g.step(1 / 120, inputs()); g.events.length = 0; }
+  assert.ok(Math.hypot(g.players.P.x - sp.x, g.players.P.y - sp.y) < d0, 'closer to the circle');
+  assert.equal(playOut(g), null);
+});
+test('a mouse click hits with the shot picked, toward where the mouse points', () => {
+  for (const tx of [0.8, 5.3]) {
+    const g = createGame({ mode: 'ai', level: 'tb', seed: 5 });
+    g.players.P.shot = 'drive';
+    toMyBall(g);
+    const aimLive = { x: 0, y: 0, tx };
+    g.step(1 / 120, inputs({ ...idle(), press: 'current', aim: aimLive, aimLive, release: true }));
+    const hit = playOut(g, () => inputs({ ...idle(), aimLive }));
+    assert.equal(hit?.kind, 'drive');
+    const c = { ...g.ball };
+    for (let k = 0; k < 400 && c.z > 0.01; k++) { c.x += c.vx / 120; c.y += c.vy / 120; c.vz -= 9.81 / 120; c.z += c.vz / 120; }
+    assert.ok(Math.abs(c.x - tx) < 1.6, `aimed ${tx}, landed near ${c.x.toFixed(2)}`);
+  }
+});
+test('aimFor goes straight to an exact mouse target', () => {
+  const g = createGame({ mode: 'ai', level: 'tb', seed: 6 });
+  assert.equal(aimFor(g, 'P', { x: 0, y: 0, tx: 3.05 }).tx, 3.05);
+  assert.equal(aimFor(g, 'P', { x: 0, y: 0, tx: -2 }).tx, 0.35);
+});

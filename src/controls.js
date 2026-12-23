@@ -163,7 +163,7 @@ const DEPTH = { drive: 1.7, flick: 2.3, dink: 5.6, drop: 5.4, lob: 1.0 };
 /** Where a drag on the button would send the ball (for the little target marker): direction from the drag, depth from the shot. */
 export function aimPreview(game, side, aim, kind = 'drive') {
   const opp = game.players[side === 'P' ? 'A' : 'P'];
-  const tx = aim && Math.abs(aim.x) > 0.15 ? Math.max(0.35, Math.min(COURT.W - 0.35, 3.05 + aim.x * 2.75)) : (opp.x > 3.05 ? 1.45 : 4.65);
+  const tx = aim?.tx != null ? Math.max(0.35, Math.min(COURT.W - 0.35, aim.tx)) : aim && Math.abs(aim.x) > 0.15 ? Math.max(0.35, Math.min(COURT.W - 0.35, 3.05 + aim.x * 2.75)) : (opp.x > 3.05 ? 1.45 : 4.65);
   const d = DEPTH[kind] ?? 2.4;
   return { x: tx, y: side === 'P' ? d : COURT.L - d };
 }

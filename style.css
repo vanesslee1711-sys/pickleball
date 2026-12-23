@@ -41,6 +41,8 @@ header .mid { display: flex; gap: 6px; }
 .seg3 { grid-template-columns: repeat(3, 1fr); }
 .seg3 button { font-size: 13px; }
 .seg5 { grid-template-columns: repeat(5, 1fr); gap: 3px; padding: 4px; }
+.seg4 { grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 4px; }
+.seg4 button { font-size: 13px; padding-left: 2px; padding-right: 2px; }
 .seg5 button { font-size: 12.5px; padding-left: 2px; padding-right: 2px; }
 .seg button.on { background: var(--blue); color: #fff; }
 #chon { justify-content: flex-start; }

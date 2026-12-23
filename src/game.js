@@ -2,14 +2,14 @@ import { COURT, clamp, other } from './court.js';
 import { makeRng, rand } from './rng.js';
 import { stepBall, aimShot } from './physics.js';
 import { createMatch, awardPoint, judgeBounce, netFault, serveSetup, serveTarget, serviceBox, canHit } from './rules.js';
-import { SHOTS, HANDS, SMASH_Z, CHARGE_TIME, chargeOff, planShot, spend, regen, moveFactor, clampPower, DEFAULT_POWER } from './shots.js';
+import { SHOTS, SWEET, HANDS, SMASH_Z, CHARGE_TIME, chargeOff, planShot, spend, regen, moveFactor, clampPower, DEFAULT_POWER } from './shots.js';
 import { LEVELS, ladderLevel, LADDER_STAGES, moveTarget, aiShot } from './ai.js';
 import { predictSpot, predictAirSpot, predictVolleySpot, handOf, qualityOf, standFor, contactPoint, smashStand, smashContact, SMASH_TOP } from './controls.js';
 
 const REACH_HUMAN = 1.15, REACH_AI = 1.0, RUN = 5.2;
 const POINT_PAUSE = 2.0, AI_SERVE_DELAY = 1.1;
 
-export function createGame({ mode = 'ai', level = 'tb', stage = 1, power = DEFAULT_POWER, seed = Date.now() } = {}) {
+export function createGame({ mode = 'ai', level = 'tb', stage = 1, power = DEFAULT_POWER, seed = Date.now(), assist = null } = {}) {
   const ladder = mode === 'ladder';
   const ai = ladder ? ladderLevel(stage) : LEVELS[level];
   const game = {
@@ -21,6 +21,7 @@ export function createGame({ mode = 'ai', level = 'tb', stage = 1, power = DEFAU
     lastHitter: null, bounces: 0, rallyHits: 0, best: 0, timer: 0, msg: '',
     hard: false, aiReply: undefined, events: [],
   };
+  game.assist = { run: !!assist?.run, swing: !!assist?.swing }; // options: run to the ball, swing by itself
   game.players.P.power = game.players.A.power = clampPower(power);
   setupServe(game);
   game.step = (dt, inputs) => step(game, dt, inputs);
@@ -161,7 +162,8 @@ function whiff(game, side) {
 export function aimFor(game, side, aim) {
   const opp = game.players[other(side)], r = game.rng;
   let tx, d = rand(r, 0.6, 4.2);
-  if (aim && Math.abs(aim.x) > 0.15) tx = clamp(3.05 + aim.x * 2.75, 0.35, COURT.W - 0.35);
+  if (aim?.tx != null) tx = clamp(aim.tx, 0.35, COURT.W - 0.35); // the mouse points straight at it
+  else if (aim && Math.abs(aim.x) > 0.15) tx = clamp(3.05 + aim.x * 2.75, 0.35, COURT.W - 0.35);
   else tx = opp.x > 3.05 ? rand(r, 0.5, 2.4) : rand(r, 3.7, 5.6);
   if (aim && Math.abs(aim.y) > 0.15) d = clamp(2.4 - (side === 'P' ? -aim.y : aim.y) * 1.9, 0.5, 4.4);
   return { tx, ty: side === 'P' ? d : COURT.L - d, speed: rand(r, 9, 12) };
@@ -208,8 +210,17 @@ function stepSide(game, side, inp, dt) {
   }
   // a shot button picks the shot; holding and dragging aims; letting go locks the direction
   // holding the button fills the power bar; letting go sets it (and locks the aim)
-  if (inp.press && SHOTS[inp.press]) { p.queued = p.shot = inp.press; p.aim = inp.aim || { x: 0, y: 0 }; p.locked = false; p.charge = 0; p.charging = true; }
+  const press = inp.press === 'current' ? p.shot : inp.press; // a mouse click hits with the shot picked
+  if (press && SHOTS[press]) { p.queued = p.shot = press; p.aim = inp.aim || { x: 0, y: 0 }; p.locked = false; p.charge = 0; p.charging = true; }
   if (inp.aim && p.queued && !p.locked) p.aim = inp.aim;
+  p.aimLive = inp.aimLive; // (drawn as the aim marker)
+  if (inp.aimLive && p.queued) p.aim = inp.aimLive; // the mouse keeps aiming until the hit
+  // "Tự vung vợt": the ball coming to you queues the shot picked, with the power in the green zone
+  const sp0 = game.spot;
+  if (game.assist?.swing && !p.queued && game.phase === 'rally' && sp0 && sp0.side === side && game.lastHitter !== side && p.whiffAt !== game.rallyHits) {
+    const [lo, hi] = SWEET[p.shot] || SWEET.drive;
+    p.queued = p.shot; p.aim = inp.aimLive || null; p.locked = true; p.charge = (lo + hi) / 2; p.charging = false;
+  }
   if (p.charging) p.charge = Math.min(1, p.charge + dt / CHARGE_TIME);
   if (typeof inp.power === 'number' && p.queued) { p.charge = inp.power; p.charging = false; } // scripted players
   if (inp.release && p.queued) { p.locked = true; p.charging = false; }
@@ -225,7 +236,7 @@ function stepSide(game, side, inp, dt) {
   const speed = RUN * moveFactor(p.stamina), sp = game.spot;
   p.auto = false;
   if (inp.joy) { p.x += inp.joy.x * speed * dt; p.y += inp.joy.y * speed * dt; }
-  else if (p.queued && sp && sp.side === side && game.lastHitter !== side) { moveToward(p, sp.air ? smashStand(side, sp) : standFor(side, sp, p.hand), speed, dt); p.auto = true; } // "Vào vị trí": ball to the chosen hand
+  else if ((p.queued || game.assist?.run) && sp && sp.side === side && game.lastHitter !== side) { moveToward(p, sp.air ? smashStand(side, sp) : standFor(side, sp, p.hand), speed, dt); p.auto = true; } // "Vào vị trí": ball to the chosen hand
   clampToHalf(p, side);
   // the hit happens when the ball is closest to the body (or very close), only with a shot picked;
   // canHit refuses volleys from the kitchen: the player waits for the bounce there
@@ -246,7 +257,7 @@ function stepSide(game, side, inp, dt) {
   p.stamina = regen(p.stamina, dt, game.phase === 'rally');
 }
 
-const IDLE = { joy: null, press: null, aim: null, release: false, tap: false, hand: false, power: null };
+const IDLE = { joy: null, press: null, aim: null, aimLive: null, release: false, tap: false, hand: false, power: null };
 /** Accepts the input shape from input.js; `shot` (a key pick) counts as a press. */
 function norm(i) {
   if (!i) return IDLE;

@@ -81,3 +81,31 @@ test('phone turned sideways: joystick bottom left, buttons bottom right, all on 
   assert.ok(set.btns.find((b) => b.big).r >= 40, 'big enough for a thumb');
   assert.equal(controlsPad(w, h, 'ai').bot, 0);
 });
+
+test('mouse: a click on the court hits with the shot picked, aimed where the mouse points', () => {
+  const inp = mk('ai');
+  inp.setMouseAim(1.2);
+  let t = inp.take();
+  assert.deepEqual(t.P.aimLive, { x: 0, y: 0, tx: 1.2 });
+  inp.onDown({ pointerId: 1, x: 200, y: 300, type: 'mouse' });
+  t = inp.take();
+  assert.equal(t.P.press, 'current'); assert.equal(t.P.tap, true); assert.equal(t.P.aim.tx, 1.2);
+  inp.onMove({ pointerId: 1, x: 260, y: 300, type: 'mouse' });
+  assert.equal(inp.take().P.aim, null, 'moving the mouse does not drag-aim');
+  inp.onUp({ pointerId: 1, x: 260, y: 300, type: 'mouse' });
+  assert.equal(inp.take().P.release, true);
+  inp.setMouseAim(null);
+  assert.equal(inp.take().P.aimLive, null);
+});
+test('mouse: a shot key aims where the mouse points; a touch on the court still serves only', () => {
+  const inp = mk('ai');
+  inp.setMouseAim(4.9);
+  inp.keyDown('k');
+  const t = inp.take();
+  assert.equal(t.P.press, 'lob'); assert.equal(t.P.aim.tx, 4.9);
+  inp.keyUp('k'); inp.take();
+  inp.setMouseAim(null);
+  inp.onDown({ pointerId: 2, x: 200, y: 300, type: 'touch' }); inp.onUp({ pointerId: 2, x: 200, y: 300, type: 'touch' });
+  const u = inp.take();
+  assert.equal(u.P.press, null); assert.equal(u.P.tap, true);
+});
